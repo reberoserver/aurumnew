@@ -1,0 +1,53 @@
+name: AURUM staging repair safe checks
+
+on:
+  push:
+    branches:
+      - aurum-staging-compatibility-repair
+  pull_request:
+    branches:
+      - aurum-staging-compatibility-repair
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aurum-staging-repair-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  safe-checks:
+    name: TypeScript and DB-free test gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.20.2'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npm run lint
+
+      - name: Runtime configuration tests
+        run: npm run test:runtime-config
+
+      - name: Release gate tests
+        run: npm run test:release-gate
+
+      - name: Staging compatibility tests (ephemeral CI database only)
+        run: npm run test:staging-compat
+
+      - name: Fresh-install V24/V25 migration & recovery tests
+        run: npm run test:fresh-install
+
+      - name: Production build
+        run: npm run build

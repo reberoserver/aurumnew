@@ -1,0 +1,8 @@
+{
+  "name": "AURUM — Kinshasa, RDC · Missions Vérifiées & Paiements Audités",
+  "description": "AURUM — Plateforme de micro-missions vérifiées et portefeuille audité en USD ($) pour Kinshasa et la République Démocratique du Congo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

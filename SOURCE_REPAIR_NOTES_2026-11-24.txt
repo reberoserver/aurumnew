@@ -1,0 +1,12 @@
+AURUM v1.3.6 source reconciliation — 2026-11-24
+
+Changes applied in this isolated review workspace only:
+1. Restored db/migrations/015_wallet_membership_checkout.sql byte-for-byte to the already-applied staging version (SHA-256 c40b209ea79d438109a4901ca4779ba669ad66e7f0bdb1fe594076ff1dc843cd).
+2. Added a MySQL connection-target guard in src/server/dbMysql.ts for AURUM_ENV=staging/production, staging allowlist enforcement, production DB exclusion, and explicit production DB identity.
+3. Removed the ambiguous first-candidate payout-item fallback in src/server/db.ts. A unique exact amount match is accepted; a sole candidate can be provisionally linked and amount-checked; ambiguous multiple candidates require manual review.
+4. Updated the wallet reconciliation formula marker to AURUM_WALLET_RECON_V3.
+5. Bound deposit idempotency keys to the original member and matching amount/payment method/normalized external reference; conflicting or cross-member reuse now returns 409 IDEMPOTENCY_KEY_CONFLICT.
+6. Added regression assertions to TEST-182 for changed-payload and cross-member key reuse, and TEST-183 for ambiguous equal-amount batch items.
+7. Updated db/MIGRATION_CHECKSUMS.sha256 and RELEASE_MANIFEST.md for Migration 015; release metadata now clearly marks repaired-source build/lint/tests as not verified.
+
+Validation status: NOT TESTED. npm ci did not complete in the available environment; no node_modules install, build, lint, automated tests, MariaDB tests, database connection, migration, deployment, or production action has been completed. This workspace is a source patch candidate, not a release ZIP.

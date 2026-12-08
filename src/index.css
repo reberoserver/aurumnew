@@ -1,0 +1,102 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", sans-serif;
+  --font-sans: "Public Sans", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+
+  --color-gold-400: #e7c985;
+  --color-gold-500: #d6b36a;
+  --color-gold-600: #b89345;
+  --color-gold-700: #93712d;
+
+  --color-navy-800: #131c2e;
+  --color-navy-900: #101827;
+  --color-navy-950: #0a0f1a;
+}
+
+body {
+  font-family: var(--font-sans);
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums, .font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes aurumLineDraw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes aurumAreaFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes aurumBarRise {
+  from {
+    transform: scaleY(0);
+    opacity: 0.25;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes aurumDonutSweep {
+  from {
+    stroke-dashoffset: var(--donut-circ, 314);
+    opacity: 0.3;
+  }
+  to {
+    stroke-dashoffset: var(--donut-offset, 0);
+    opacity: 1;
+  }
+}
+
+.aurum-chart-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: aurumLineDraw 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.aurum-chart-area {
+  animation: aurumAreaFade 640ms ease-out both;
+}
+
+.aurum-chart-bar {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: aurumBarRise 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.aurum-donut-segment {
+  animation: aurumDonutSweep 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurum-chart-line,
+  .aurum-chart-area,
+  .aurum-chart-bar,
+  .aurum-donut-segment {
+    animation: none !important;
+    transition: none !important;
+    stroke-dashoffset: var(--donut-offset, 0);
+  }
+}
+

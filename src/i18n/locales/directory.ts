@@ -1,0 +1,81 @@
+import type { SupportedLanguage } from '../../config/market.ts';
+
+export const DIRECTORY_LOCALE: Record<SupportedLanguage, Record<string, string>> = {
+  fr: {
+    'directory.eyebrow': 'Répertoire Économique · Kinshasa (RDC)',
+    'directory.title': 'Annuaire des entreprises et institutions à Kinshasa',
+    'directory.subtitle':
+      'Consultez des fiches publiques vérifiées (sourcées officiellement) et les organisations enregistrées réparties sur 12 secteurs clés de Kinshasa.',
+    'directory.nonEndorsementNote':
+      'Transparence : la mention d’une institution publique vérifiée provient exclusivement de sources publiques officielles et n’implique ni partenariat commercial ni recommandation AURUM.',
+    'directory.searchPlaceholder': 'Rechercher une entreprise, commune (Gombe, Limete, Ngaliema...) ou secteur...',
+    'directory.allCategories': 'Tous les 12 secteurs',
+    'directory.allCommunes': 'Toutes les communes',
+    'directory.allTypes': 'Tous types vérifiés',
+    'directory.type.VERIFIED_PUBLIC_INSTITUTION': 'Institution Publique Vérifiée',
+    'directory.type.VERIFIED_PUBLIC_BUSINESS': 'Entreprise Publique Vérifiée',
+    'directory.type.UNVERIFIED_PROSPECT': 'Prospect Non Vérifié',
+    'directory.badge.VERIFIED_PUBLIC_INSTITUTION': 'INSTITUTION PUBLIQUE VÉRIFIÉE',
+    'directory.badge.VERIFIED_PUBLIC_BUSINESS': 'ENTREPRISE PUBLIQUE VÉRIFIÉE',
+    'directory.publishedSummary': '{{total}} fiches publiées · 12 secteurs',
+    'directory.totalLabel': '{{total}} total',
+    'directory.listedCount': '{{count}} publiées',
+    'directory.loading': 'Chargement du répertoire de Kinshasa...',
+    'directory.websiteLabel': 'Site public',
+    'directory.sourceLabel': 'Source publique',
+    'directory.noResults': 'Aucune fiche publiée ne correspond à vos critères.',
+    'directory.resetFilters': 'Réinitialiser',
+  },
+
+  ln: {
+    'directory.eyebrow': 'Buku ya Misala · Kinshasa (RDC)',
+    'directory.title': 'Annuaire ya bakompani mpe biro na Kinshasa',
+    'directory.subtitle':
+      'Tala bakompani mpe biro ya Leta oyo etalami na bilembeteli ya solo na bituluku 12 ya Kinshasa.',
+    'directory.nonEndorsementNote':
+      'Polele : kombo ya kompani to biro ya Leta ezwami na sango ya polele mpe elakisi te ete bazali ba clients ya AURUM.',
+    'directory.searchPlaceholder': 'Luka kombo ya kompani, commune (Gombe, Limete, Ngaliema...) to etuluku...',
+    'directory.allCategories': 'Bituluku nyonso 12',
+    'directory.allCommunes': 'Ba communes nyonso',
+    'directory.allTypes': 'Lolenge nyonso etalami',
+    'directory.type.VERIFIED_PUBLIC_INSTITUTION': 'Biro ya Leta Etalami',
+    'directory.type.VERIFIED_PUBLIC_BUSINESS': 'Kompani ya Polele Etalami',
+    'directory.type.UNVERIFIED_PROSPECT': 'Prospect Etalami Naino Te',
+    'directory.badge.VERIFIED_PUBLIC_INSTITUTION': 'BIRO YA LETA ETALAMI',
+    'directory.badge.VERIFIED_PUBLIC_BUSINESS': 'KOMPANI YA POLELE ETALAMI',
+    'directory.publishedSummary': 'Bakompani {{total}} · bituluku 12',
+    'directory.totalLabel': '{{total}} nyonso',
+    'directory.listedCount': '{{count}} etiami',
+    'directory.loading': 'Ezali kotonga annuaire ya Kinshasa...',
+    'directory.websiteLabel': 'Site internet',
+    'directory.sourceLabel': 'Esika ya sango',
+    'directory.noResults': 'Kompani moko te emonani na makambo oyo oponi.',
+    'directory.resetFilters': 'Longola ba filtres',
+  },
+
+  en: {
+    'directory.eyebrow': 'Economic Registry · Kinshasa (DRC)',
+    'directory.title': 'Kinshasa Business & Institution Directory',
+    'directory.subtitle':
+      'Browse source-backed verified public institutions and verified organizations across 12 Kinshasa commercial sectors.',
+    'directory.nonEndorsementNote':
+      'Disclosure: Verified public institution entries reference official public websites only and never imply an AURUM client contract or endorsement.',
+    'directory.searchPlaceholder': 'Search business name, commune (Gombe, Limete, Ngaliema...) or sector...',
+    'directory.allCategories': 'All 12 Sectors',
+    'directory.allCommunes': 'All Communes',
+    'directory.allTypes': 'All Verified Types',
+    'directory.type.VERIFIED_PUBLIC_INSTITUTION': 'Verified Public Institution',
+    'directory.type.VERIFIED_PUBLIC_BUSINESS': 'Verified Public Business',
+    'directory.type.UNVERIFIED_PROSPECT': 'Unverified Prospect',
+    'directory.badge.VERIFIED_PUBLIC_INSTITUTION': 'VERIFIED INSTITUTION',
+    'directory.badge.VERIFIED_PUBLIC_BUSINESS': 'VERIFIED PUBLIC BUSINESS',
+    'directory.publishedSummary': '{{total}} published records · 12 sectors',
+    'directory.totalLabel': '{{total}} total',
+    'directory.listedCount': '{{count}} listed',
+    'directory.loading': 'Loading Kinshasa Business Directory...',
+    'directory.websiteLabel': 'Website',
+    'directory.sourceLabel': 'Public source',
+    'directory.noResults': 'No published directory entries match your filters.',
+    'directory.resetFilters': 'Reset Filters',
+  },
+};

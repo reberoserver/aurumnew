@@ -1,0 +1,58 @@
+{
+  "name": "aurum-platform",
+  "private": true,
+  "version": "1.3.6",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "dev": "AURUM_ENV=development NODE_ENV=development DATABASE_DRIVER=sqlite tsx server.ts",
+    "build": "NODE_ENV=production vite build && npm run build:server",
+    "build:server": "esbuild server.ts --bundle --platform=node --target=node20 --format=cjs --packages=external --outfile=dist-server/server.cjs",
+    "start": "NODE_ENV=production node app.js",
+    "migrate:status": "NODE_ENV=production node migrate.js --status",
+    "migrate:dry-run": "NODE_ENV=production node migrate.js --dry-run",
+    "migrate:up": "NODE_ENV=production node migrate.js --apply",
+    "inspect:staging": "NODE_ENV=production node migrate.js --inspect-staging",
+    "test": "tsx src/server/runTestsCli.ts",
+    "test:runtime-config": "AURUM_ENV=test NODE_ENV=test DATABASE_DRIVER=sqlite tsx --test src/server/runtimeConfig.test.ts",
+    "test:wallet-audit": "AURUM_ENV=test NODE_ENV=test DATABASE_DRIVER=sqlite tsx --test src/server/walletSecurityAudit.test.ts",
+    "test:release-gate": "AURUM_ENV=test NODE_ENV=test DATABASE_DRIVER=sqlite tsx --test src/server/releaseGate.test.ts",
+    "test:staging-compat": "AURUM_ENV=test NODE_ENV=test DATABASE_DRIVER=sqlite tsx --test src/server/stagingCompatibility.test.ts",
+    "test:fresh-install": "AURUM_ENV=test NODE_ENV=test DATABASE_DRIVER=sqlite tsx --test src/server/freshInstallMigration.test.ts",
+    "test:credit-approval-mode": "AURUM_ENV=test NODE_ENV=test DATABASE_DRIVER=sqlite tsx --test src/server/walletCreditApprovalMode.test.ts",
+    "preview": "vite preview",
+    "clean": "rm -rf dist dist-server server.js",
+    "lint": "tsc --noEmit",
+    "verify:mariadb025": "tsx scripts/verifyMariadb025Hardening.ts --mode=local-disposable --confirm-disposable",
+    "verify:mariadb025:cpanel": "tsx scripts/verifyMariadb025Hardening.ts --mode=preprovisioned --confirm-preprovisioned-test-dbs",
+    "release": "node scripts/release.mjs"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^17.2.3",
+    "express": "^4.21.2",
+    "hash-wasm": "^4.13.0",
+    "mysql2": "^3.24.6"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/cookie-parser": "^1.4.10",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/sql.js": "^1.16.1",
+    "@vitejs/plugin-react": "^6.1.1",
+    "esbuild": "^0.28.0",
+    "lucide-react": "^0.546.0",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "sql.js": "^1.17.0",
+    "tailwindcss": "^4.3.3",
+    "tsx": "^4.21.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0"
+  }
+}
