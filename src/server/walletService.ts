@@ -658,12 +658,6 @@ export function mapClassificationToCreditConfig(classification: string): {
   }
 }
 
-export type WalletCreditApprovalMode = 'SINGLE' | 'DUAL';
-
-export function normalizeWalletCreditApprovalMode(value: unknown): WalletCreditApprovalMode {
-  return String(value ?? '').trim().toUpperCase() === 'SINGLE' ? 'SINGLE' : 'DUAL';
-}
-
 function parseRoleExpiryMs(raw: unknown): number | null {
   if (!raw) return null;
   const str = String(raw).trim();
@@ -729,7 +723,6 @@ export async function isActiveSuperAdministrator(
 export async function getWalletGovernanceConfig(client: IDatabaseExecutor = db): Promise<{
   dualApprovalThresholdUsdCents: number;
   dualApprovalThresholdRwf: number;
-  creditApprovalMode: WalletCreditApprovalMode;
   reversalRequiresDualApproval: boolean;
   withdrawalRequiresDualControl: boolean;
   minimumWithdrawalUsdCents: number;
@@ -740,7 +733,6 @@ export async function getWalletGovernanceConfig(client: IDatabaseExecutor = db):
      FROM system_settings
      WHERE setting_key IN (
        'WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS',
-       'WALLET_CREDIT_APPROVAL_MODE',
        'WALLET_REVERSAL_REQUIRES_DUAL_APPROVAL',
        'WALLET_WITHDRAWAL_REQUIRES_DUAL_CONTROL',
        'MINIMUM_PAYOUT_USD_CENTS'
@@ -755,7 +747,6 @@ export async function getWalletGovernanceConfig(client: IDatabaseExecutor = db):
     String(map.get('MINIMUM_PAYOUT_USD_CENTS') ?? String(MINIMUM_PAYOUT_USD_CENTS)),
     10
   );
-  const creditApprovalMode = normalizeWalletCreditApprovalMode(map.get('WALLET_CREDIT_APPROVAL_MODE'));
   const reversalSetting = String(map.get('WALLET_REVERSAL_REQUIRES_DUAL_APPROVAL') ?? 'true').toLowerCase();
   const withdrawalDualSetting = String(map.get('WALLET_WITHDRAWAL_REQUIRES_DUAL_CONTROL') ?? 'true').toLowerCase();
 
@@ -769,7 +760,6 @@ export async function getWalletGovernanceConfig(client: IDatabaseExecutor = db):
   return {
     dualApprovalThresholdUsdCents: resolvedThreshold,
     dualApprovalThresholdRwf: resolvedThreshold,
-    creditApprovalMode,
     reversalRequiresDualApproval: reversalSetting !== 'false',
     withdrawalRequiresDualControl: withdrawalDualSetting !== 'false',
     minimumWithdrawalUsdCents: resolvedMinPayout,
@@ -1703,8 +1693,9 @@ export async function decideWalletAdjustment(
       );
     }
 
-    // Policy invariant: ALL MANUAL_CREDIT requests require approval/rejection exclusively by
-    // an active Super Administrator (ROLE_SUPER_ADMIN), regardless of amount or approval mode.
+    // Policy invariant: ALL MANUAL_CREDIT requests (including legacy pending requests created under
+    // historical SINGLE or DUAL mode) require approval or rejection exclusively by an active,
+    // non-demo, non-deleted Super Administrator (ROLE_SUPER_ADMIN), regardless of amount.
     // Unrelated adjustments (MANUAL_DEBIT, COMPENSATING_REVERSAL) preserve existing governance.
     const isManualCredit = String(reqRow.action_type || '').toUpperCase() === 'MANUAL_CREDIT';
     if (isManualCredit) {
@@ -1719,20 +1710,14 @@ export async function decideWalletAdjustment(
       }
     }
 
-    // WALLET_CREDIT_APPROVAL_MODE applies exclusively to MANUAL_CREDIT requests and is
-    // snapshotted at creation time (`requires_dual_approval`). Debits, reversals, and
-    // any non-MANUAL_CREDIT adjustment always require dual control.
-    const requiresDualApproval = isManualCredit
-      ? Number(reqRow.requires_dual_approval ?? 1) !== 0
-      : true;
-    const approvalMode: WalletCreditApprovalMode = requiresDualApproval ? 'DUAL' : 'SINGLE';
+    const requiresDualApproval = true;
 
     if (reqRow.requested_by === actor.id) {
       throw Object.assign(
         new Error(
-          requiresDualApproval
-            ? 'Dual-Control Policy Violation: Initiating administrator cannot approve or reject this high-risk wallet adjustment or reversal.'
-            : 'Separation of Duties Violation: Initiating administrator cannot approve or reject their own manual wallet credit request even in SINGLE mode. Another active Super Administrator must decide.'
+          isManualCredit
+            ? 'Separation of Duties Violation: Initiating administrator cannot approve or reject their own manual wallet credit request. Another active Super Administrator must decide.'
+            : 'Dual-Control Policy Violation: Initiating administrator cannot approve or reject this high-risk wallet adjustment or reversal.'
         ),
         { statusCode: 403 }
       );
@@ -1789,7 +1774,6 @@ export async function decideWalletAdjustment(
       return {
         decision: 'REJECTED',
         requiresDualApproval,
-        approvalMode,
         request: updated,
         transaction: null,
         wallet: null,
@@ -1922,7 +1906,7 @@ export async function decideWalletAdjustment(
 
       const isCredit = reqRow.action_type === 'MANUAL_CREDIT';
       const isPromo = reqRow.is_withdrawable === 0 || reqRow.transaction_type === 'PROMOTIONAL_CREDIT' || reqRow.transaction_type === 'PROMOTIONAL_DEBIT';
-      const approvalLabel = requiresDualApproval ? 'Dual-approved' : 'Single-admin approved';
+      const approvalLabel = isCredit ? 'Super Admin approved' : 'Dual-approved';
 
       txRes = await applyWalletTransactionInTrx(trx, {
         userId: reqRow.user_id,
@@ -1951,7 +1935,6 @@ export async function decideWalletAdjustment(
           initiatedBy: reqRow.requested_by,
           approvedBy: actor.id,
           adjustmentRequestId: reqRow.id,
-          approvalMode,
           requiresDualApproval,
         },
         idempotencyKey: `ADJ-APP-${reqRow.id}`,
@@ -1966,9 +1949,7 @@ export async function decideWalletAdjustment(
         actor.id,
         notes ||
           (isManualCredit
-            ? requiresDualApproval
-              ? 'Approved by active Super Administrator under dual-control verification'
-              : 'Approved by active Super Administrator under single-administrator manual credit governance'
+            ? 'Approved by active Super Administrator'
             : 'Approved under dual-control verification'),
         txRes.transaction.id,
         nowSql,
@@ -2013,7 +1994,6 @@ export async function decideWalletAdjustment(
     return {
       decision: 'APPROVED',
       requiresDualApproval,
-      approvalMode,
       request: updated,
       transaction: txRes.transaction,
       wallet: txRes.wallet,
@@ -2029,34 +2009,6 @@ export function createWalletRouter(deps: {
 }) {
   const router = express.Router();
   const { requireAuth, rejectPureClient, sensitiveRateLimiter } = deps;
-
-  const requireSuperAdminWalletGovernance = async (req: any, res: Response, next: NextFunction) => {
-    try {
-      if (!req.user?.id) {
-        return res.status(401).json({ error: 'Authentication required.' });
-      }
-      if (req.user.isDemo || (Array.isArray(req.user.roles) && req.user.roles.includes('ROLE_DEMO_ADMIN'))) {
-        return res.status(403).json({
-          error: 'Demo administrator accounts cannot view or modify wallet governance settings.',
-        });
-      }
-      const rbacCtx = await resolveUserRbacContext(req.user.id);
-      const activeRoles = Array.isArray(rbacCtx?.roles) ? rbacCtx.roles : [];
-      if (
-        rbacCtx?.status !== 'ACTIVE' ||
-        rbacCtx?.isDemo ||
-        !activeRoles.includes('ROLE_SUPER_ADMIN')
-      ) {
-        return res.status(403).json({
-          error: 'Forbidden: Only an active Super Administrator (ROLE_SUPER_ADMIN) can view or update WALLET_CREDIT_APPROVAL_MODE.',
-          code: 'SUPER_ADMIN_REQUIRED',
-        });
-      }
-      return next();
-    } catch (err: any) {
-      return res.status(err?.statusCode || 500).json({ error: err?.message || 'Authorization verification failed.' });
-    }
-  };
 
   // ==========================================================================
   // MEMBER WALLET ROUTES
@@ -3275,7 +3227,6 @@ export function createWalletRouter(deps: {
           reconciliationWithdrawalsCount: Number(reconWdrRow?.count || 0),
           dualApprovalThresholdUsdCents: governance.dualApprovalThresholdUsdCents,
           dualApprovalThresholdRwf: governance.dualApprovalThresholdUsdCents,
-          creditApprovalMode: governance.creditApprovalMode,
           manualCreditRequiresSuperAdminApproval: true,
           minimumWithdrawalUsdCents: governance.minimumWithdrawalUsdCents,
           minimumWithdrawalRwf: governance.minimumWithdrawalUsdCents,
@@ -3290,125 +3241,6 @@ export function createWalletRouter(deps: {
       res.status(err.statusCode || 500).json({ error: err.message });
     }
   });
-
-  // Super Admin-only manual wallet credit approval mode controls
-  router.get(
-    '/admin/wallets/settings/credit-approval-mode',
-    requireAuth,
-    requireSuperAdminWalletGovernance,
-    async (_req: Request, res: Response) => {
-      try {
-        const [row, governance] = await Promise.all([
-          db.queryOne<any>(
-            `SELECT setting_key, setting_value, updated_by, updated_at
-             FROM system_settings
-             WHERE setting_key = 'WALLET_CREDIT_APPROVAL_MODE'`
-          ),
-          getWalletGovernanceConfig(),
-        ]);
-        res.json({
-          settingKey: 'WALLET_CREDIT_APPROVAL_MODE',
-          mode: governance.creditApprovalMode,
-          defaultMode: 'DUAL',
-          appliesTo: 'MANUAL_CREDIT',
-          dualApprovalThresholdUsdCents: governance.dualApprovalThresholdUsdCents,
-          reversalRequiresDualApproval: governance.reversalRequiresDualApproval,
-          updatedBy: row?.updated_by || null,
-          updatedAt: row?.updated_at || null,
-        });
-      } catch (err: any) {
-        res.status(err.statusCode || 500).json({ error: err.message });
-      }
-    }
-  );
-
-  const handleUpdateCreditApprovalMode = async (req: any, res: Response) => {
-    try {
-      const rawMode = String(req.body?.mode ?? req.body?.approvalMode ?? '').trim().toUpperCase();
-      if (rawMode !== 'SINGLE' && rawMode !== 'DUAL') {
-        return res.status(400).json({
-          error: "Invalid WALLET_CREDIT_APPROVAL_MODE. Allowed values are 'SINGLE' or 'DUAL'.",
-        });
-      }
-      const nextMode: WalletCreditApprovalMode = rawMode;
-      const reason = normalizeRwfText(req.body?.reason, 500);
-      const nowSql = toSqlDateTime();
-
-      const updateResult = await db.transaction(async (trx) => {
-        const existingRow = await trx.queryOne<any>(
-          `SELECT setting_value FROM system_settings WHERE setting_key = 'WALLET_CREDIT_APPROVAL_MODE' FOR UPDATE`
-        );
-        const previousMode = normalizeWalletCreditApprovalMode(existingRow?.setting_value);
-
-        if (existingRow) {
-          await trx.execute(
-            `UPDATE system_settings
-             SET setting_value = ?, updated_by = ?, updated_at = ?
-             WHERE setting_key = 'WALLET_CREDIT_APPROVAL_MODE'`,
-            [nextMode, req.user.id, nowSql]
-          );
-        } else {
-          await trx.execute(
-            `INSERT INTO system_settings (setting_key, setting_value, value_type, category, description, updated_by, updated_at)
-             VALUES ('WALLET_CREDIT_APPROVAL_MODE', ?, 'STRING', 'FINANCE', 'Approval mode exclusively for queued manual wallet credits (SINGLE or DUAL)', ?, ?)`,
-            [nextMode, req.user.id, nowSql]
-          );
-        }
-
-        const governanceAfter = await getWalletGovernanceConfig(trx);
-        return { previousMode, governanceAfter };
-      });
-
-      await logAudit(
-        req.user.id,
-        'WALLET_CREDIT_APPROVAL_MODE_UPDATED',
-        'SYSTEM_SETTING',
-        'WALLET_CREDIT_APPROVAL_MODE',
-        {
-          previousMode: updateResult.previousMode,
-          newMode: nextMode,
-          reason: reason || null,
-          appliesTo: 'MANUAL_CREDIT',
-          existingPendingRequestsUntouched: true,
-        }
-      );
-
-      res.json({
-        success: true,
-        settingKey: 'WALLET_CREDIT_APPROVAL_MODE',
-        previousMode: updateResult.previousMode,
-        mode: updateResult.governanceAfter.creditApprovalMode,
-        defaultMode: 'DUAL',
-        appliesTo: 'MANUAL_CREDIT',
-        dualApprovalThresholdUsdCents: updateResult.governanceAfter.dualApprovalThresholdUsdCents,
-        reversalRequiresDualApproval: updateResult.governanceAfter.reversalRequiresDualApproval,
-        updatedBy: req.user.id,
-        updatedAt: nowSql,
-        message:
-          nextMode === 'SINGLE'
-            ? 'Manual wallet credit approval mode updated to SINGLE (applies only to new queued manual credits; debits, reversals, withdrawals, and existing pending requests remain unchanged).'
-            : 'Manual wallet credit approval mode updated to DUAL (secondary administrator approval required for new queued manual credits).',
-      });
-    } catch (err: any) {
-      res.status(err.statusCode || 500).json({ error: err.message });
-    }
-  };
-
-  router.put(
-    '/admin/wallets/settings/credit-approval-mode',
-    requireAuth,
-    requireSuperAdminWalletGovernance,
-    sensitiveRateLimiter,
-    handleUpdateCreditApprovalMode
-  );
-
-  router.patch(
-    '/admin/wallets/settings/credit-approval-mode',
-    requireAuth,
-    requireSuperAdminWalletGovernance,
-    sensitiveRateLimiter,
-    handleUpdateCreditApprovalMode
-  );
 
   router.get('/admin/wallets/search', requirePermission('wallets.view'), async (req: Request, res: Response) => {
     try {
@@ -3767,7 +3599,6 @@ export function createWalletRouter(deps: {
         await logAudit(req.user.id, `WALLET_ADJUSTMENT_${result.decision}`, 'WALLET_ADJUSTMENT_REQUEST', req.params.requestId, {
           decision: result.decision,
           actionType: result.request?.action_type || null,
-          approvalMode: result.approvalMode,
           requiresDualApproval: result.requiresDualApproval,
           superAdminApprovalRequired: isManualCredit,
           requestedBy: result.request?.requested_by || null,
@@ -3779,7 +3610,6 @@ export function createWalletRouter(deps: {
         res.json({
           success: true,
           decision: result.decision,
-          approvalMode: result.approvalMode,
           requiresDualApproval: result.requiresDualApproval,
           superAdminApprovalRequired: isManualCredit,
           request: {
@@ -3798,10 +3628,10 @@ export function createWalletRouter(deps: {
               : 'Adjustment request rejected.',
         });
       } catch (err: any) {
-        if (err?.code === 'SUPER_ADMIN_REQUIRED' && req.user?.id) {
+        if (err?.statusCode === 403 && req.user?.id) {
           await logAudit(req.user.id, 'ADMIN_WALLET_ADJUSTMENT_BLOCKED', 'WALLET_ADJUSTMENT_REQUEST', req.params.requestId, {
             decision,
-            code: err.code,
+            code: err.code || 'FORBIDDEN',
             reason: err.message,
           }).catch(() => {});
         }
@@ -6029,9 +5859,9 @@ export function createWalletRouter(deps: {
           });
         }
 
-        // Mandatory policy: ALL manual wallet credits (MANUAL_CREDIT) must be queued for approval
-        // exclusively by an active Super Administrator (ROLE_SUPER_ADMIN), regardless of amount.
-        const creditRequiresDualApproval = governance.creditApprovalMode === 'DUAL';
+        // Permanent policy: ALL manual wallet credits (MANUAL_CREDIT), regardless of amount,
+        // must be queued and may only be approved or rejected by an active Super Administrator
+        // (ROLE_SUPER_ADMIN).
         const operationType = 'ADMIN_WALLET_TOPUP_ADJUSTMENT';
         const payloadHash = computeCanonicalPayloadHash({
           ownerId: String(userId),
@@ -6139,7 +5969,7 @@ export function createWalletRouter(deps: {
               config.isWithdrawable ? 1 : 0,
               reason,
               externalReference || null,
-              creditRequiresDualApproval ? 1 : 0,
+              1,
               governance.dualApprovalThresholdRwf,
               req.user.id,
               idempRaw,
@@ -6152,12 +5982,10 @@ export function createWalletRouter(deps: {
         });
 
         if (queued.idempotentReplay) {
-          const replayRequiresDual = Number(queued.adjReq?.requires_dual_approval ?? 1) !== 0;
           return res.status(200).json({
             success: true,
-            requiresDualApproval: replayRequiresDual,
+            requiresDualApproval: true,
             superAdminApprovalRequired: true,
-            approvalMode: replayRequiresDual ? 'DUAL' : 'SINGLE',
             queuedForApproval: true,
             idempotentReplay: true,
             adjustmentRequest: {
@@ -6171,9 +5999,7 @@ export function createWalletRouter(deps: {
 
         await logAudit(
           req.user.id,
-          creditRequiresDualApproval
-            ? 'ADMIN_WALLET_TOPUP_QUEUED_DUAL_APPROVAL'
-            : 'ADMIN_WALLET_TOPUP_QUEUED_SINGLE_APPROVAL',
+          'ADMIN_WALLET_TOPUP_QUEUED_DUAL_APPROVAL',
           'WALLET_ADJUSTMENT_REQUEST',
           queued.adjReq.id,
           {
@@ -6181,8 +6007,7 @@ export function createWalletRouter(deps: {
             amount,
             currency: walletCurrency,
             classification,
-            approvalMode: governance.creditApprovalMode,
-            requiresDualApproval: creditRequiresDualApproval,
+            requiresDualApproval: true,
             superAdminApprovalRequired: true,
             thresholdRwf: governance.dualApprovalThresholdRwf,
           }
@@ -6190,18 +6015,15 @@ export function createWalletRouter(deps: {
 
         return res.status(202).json({
           success: true,
-          requiresDualApproval: creditRequiresDualApproval,
+          requiresDualApproval: true,
           superAdminApprovalRequired: true,
-          approvalMode: governance.creditApprovalMode,
           queuedForApproval: true,
           adjustmentRequest: {
             ...queued.adjReq,
             requires_super_admin_approval: 1,
           },
           wallet,
-          message: creditRequiresDualApproval
-            ? `Manual wallet credit (${formatCurrency(amount, walletCurrency)}) queued (${queued.adjReq.request_reference}) for approval exclusively by an active Super Administrator.`
-            : `Manual wallet credit (${formatCurrency(amount, walletCurrency)}) queued (${queued.adjReq.request_reference}) for single-administrator approval exclusively by an independent active Super Administrator.`,
+          message: `Manual wallet credit (${formatCurrency(amount, walletCurrency)}) queued (${queued.adjReq.request_reference}) for approval exclusively by an active Super Administrator.`,
         });
       } catch (err: any) {
         res.status(err.statusCode || 500).json({ error: err.message, code: err.code });

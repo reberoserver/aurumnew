@@ -10,6 +10,7 @@ import {
   V24_MIGRATION_VERSION,
   V25_MIGRATION_VERSION,
   V26_MIGRATION_VERSION,
+  V27_MIGRATION_VERSION,
   V24ArchiveError,
 } from './dbMysql.ts';
 import {
@@ -591,10 +592,15 @@ test('FRESH-01: Truly empty fresh DB permits V24 & V25 without fabricating archi
   assert.deepEqual(plan.remainingCampaignLegacyColumns, []);
   assert.deepEqual(plan.remainingReferralLegacyColumns, []);
 
-  // Run controlled migrations V24 + V25 + V26 cleanly without backup or fabricated archive
+  // Run controlled migrations V24 + V25 + V26 + V27 cleanly without backup or fabricated archive
   const res = await runner.runSchemaMigration({ dryRun: false });
   assert.equal(res.success, true);
-  assert.deepEqual(res.appliedVersions, [V24_MIGRATION_VERSION, V25_MIGRATION_VERSION, V26_MIGRATION_VERSION]);
+  assert.deepEqual(res.appliedVersions, [
+    V24_MIGRATION_VERSION,
+    V25_MIGRATION_VERSION,
+    V26_MIGRATION_VERSION,
+    V27_MIGRATION_VERSION,
+  ]);
   assert.equal(res.verification.v24ArchiveStatus?.classification, 'V24_APPLIED_FRESH_INSTALL_VERIFIED');
   assert.equal(state.hasArchive(), false, 'Must NOT fabricate referral_legacy_history_archive table on verified fresh install');
   assert.equal(state.archiveRows.length, 0, 'Must NOT fabricate archive rows, digests, or certification markers');
@@ -656,10 +662,14 @@ test('FRESH-02: Fresh DB with ref_camp_default & default marketing config verifi
   assert.equal(state.hasArchive(), false);
   assert.equal(state.archiveRows.length, 0);
 
-  // Apply remaining V25 + V26 cleanly
+  // Apply remaining V25 + V26 + V27 cleanly
   const v25Res = await runner.runSchemaMigration({ dryRun: false });
   assert.equal(v25Res.success, true);
-  assert.deepEqual(v25Res.appliedVersions, [V25_MIGRATION_VERSION, V26_MIGRATION_VERSION]);
+  assert.deepEqual(v25Res.appliedVersions, [
+    V25_MIGRATION_VERSION,
+    V26_MIGRATION_VERSION,
+    V27_MIGRATION_VERSION,
+  ]);
   assert.equal(v25Res.verification.isUpToDate, true);
   assert.equal(v25Res.verification.v24ArchiveStatus?.classification, 'V24_APPLIED_FRESH_INSTALL_VERIFIED');
 
@@ -983,7 +993,11 @@ test('FRESH-06: V25 status-column preflight safety guard, explicit startup migra
 
   const v25Res = await validRunner.runSchemaMigration({ dryRun: false });
   assert.equal(v25Res.success, true);
-  assert.deepEqual(v25Res.appliedVersions, [V25_MIGRATION_VERSION, V26_MIGRATION_VERSION]);
+  assert.deepEqual(v25Res.appliedVersions, [
+    V25_MIGRATION_VERSION,
+    V26_MIGRATION_VERSION,
+    V27_MIGRATION_VERSION,
+  ]);
 
   // 6b. V25 halts BEFORE MODIFY COLUMN if status/action > 48 chars or NULL/empty exists
   const unsafeV25State = createFullStatefulPool({

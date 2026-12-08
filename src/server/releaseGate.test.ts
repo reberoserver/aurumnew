@@ -2074,7 +2074,7 @@ test('RELGATE-16: MysqlDatabase.runSchemaMigration tracks bootstrap tables and a
       onDdlExecuted: (sql, ctx) => tracker.recordExecutedDdl(sql, `Fresh_${ctx.phase}`),
     });
     assert.equal(res.success, true);
-    assert.equal(res.appliedVersions.length, 26);
+    assert.equal(res.appliedVersions.length, 27);
     assert.equal(res.verification.v24ArchiveStatus?.classification, 'V24_APPLIED_ARCHIVE_VERIFIED');
     assert.equal(campCols.has('bonus_amount_rwf'), false);
     assert.equal(refCols.has('currency_review_status'), false);
@@ -2139,6 +2139,7 @@ test('RELGATE-16: MysqlDatabase.runSchemaMigration tracks bootstrap tables and a
     assert.deepEqual(resumed.appliedVersions, [
       '2026.11.25_v25_wallet_hardening_idempotency_and_reversal_proof',
       '2026.11.29_v26_wallet_credit_approval_mode',
+      '2026.12.08_v27_remove_wallet_credit_approval_mode',
     ]);
 
     const inv = tracker.toInventory();

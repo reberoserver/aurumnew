@@ -1,7 +1,7 @@
-AURUM Platform — Controlled Database Migration Guide (V1–V26)
+AURUM Platform — Controlled Database Migration Guide (V1–V27)
 Target Engine: MariaDB 11.4.13-cll-lve / InnoDB (utf8mb4_unicode_ci)
 
-1. Included Migration Chain (Ordered V1 -> V26)
+1. Included Migration Chain (Ordered V1 -> V27)
    - V1  (2026.03.01_v1):                                                      db/mysql_migration.sql
    - V2  (2026.03.15_v2_phase1_external_clients):                              db/migrations/002_phase1_external_clients_funding.sql
    - V3  (2026.03.22_v3_phase2_client_tasks):                                  db/migrations/003_phase2_client_tasks_approval.sql
@@ -28,6 +28,7 @@ Target Engine: MariaDB 11.4.13-cll-lve / InnoDB (utf8mb4_unicode_ci)
    - V24 (2026.11.24_v24_clean_usd_referral_schema):                            db/migrations/024_clean_usd_referral_schema.sql
    - V25 (2026.11.25_v25_wallet_hardening_idempotency_and_reversal_proof):      db/migrations/025_wallet_hardening_idempotency_and_reversal_proof.sql
    - V26 (2026.11.29_v26_wallet_credit_approval_mode):                         db/migrations/026_wallet_credit_approval_mode.sql
+   - V27 (2026.12.08_v27_remove_wallet_credit_approval_mode):                  db/migrations/027_remove_wallet_credit_approval_mode.sql
 
 2. Integrity Verification
    Run inside the extracted application/DB directory:
@@ -89,9 +90,13 @@ Target Engine: MariaDB 11.4.13-cll-lve / InnoDB (utf8mb4_unicode_ci)
      and refuses destructive DDL (requiring pre-V24 backup restoration) whenever columns were dropped or certification fails.
    - Migration 025 adds the central `financial_idempotency_keys` binding registry, canonical `idempotency_payload_hash`
      columns across all financial ledger/request tables, and completed-payout reversal evidence & dual-control proof columns.
-   - Migration 026 idempotently seeds `WALLET_CREDIT_APPROVAL_MODE = 'DUAL'` via `INSERT IGNORE` (preserving any existing
-     customized setting) exclusively for queued manual wallet credits while leaving debits, reversals, withdrawals, and
-     existing pending adjustment requests unchanged.
+   - Migration 026 (historical) seeded `WALLET_CREDIT_APPROVAL_MODE = 'DUAL'` via `INSERT IGNORE` (preserved unchanged
+     in migration history and checksums).
+   - Migration 027 removes ONLY the obsolete `WALLET_CREDIT_APPROVAL_MODE` row from `system_settings` while preserving
+     all `audit_logs`, `admin_audit_logs`, `wallet_adjustment_requests` (including legacy pending requests),
+     `wallet_transactions`, `wallets`, `WALLET_REVERSAL_REQUIRES_DUAL_APPROVAL`, and
+     `WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS`. Permanent runtime policy enforces queueing and Super Admin-only
+     (`ROLE_SUPER_ADMIN`) approval/rejection for every `MANUAL_CREDIT` regardless of amount.
    - Requires MariaDB 11.4+ ONLY (`ADD COLUMN IF NOT EXISTS`, `DROP COLUMN IF EXISTS`, and `CREATE INDEX IF NOT EXISTS` use MariaDB dialect).
 
 5. Migration 021 & 022 Safety & Rollback Strategy
@@ -109,3 +114,8 @@ Target Engine: MariaDB 11.4.13-cll-lve / InnoDB (utf8mb4_unicode_ci)
        3. Remove V22 tracking entry only if rolling back to a V21 codebase (`DROP COLUMN` is NOT required because V22 columns are nullable/defaulted):
           - DELETE FROM schema_migrations WHERE version = '2026.11.24_v22_usd_referral_accounting_and_hardening';
        4. Run `node migrate.js --status` and verify referral, marketing reserve, and wallet invariants before reopening traffic.
+
+6. Migration 027 Safety & Rollback Implications
+   - Forward Behavior: `027_remove_wallet_credit_approval_mode.sql` performs ONLY `DELETE FROM system_settings WHERE setting_key = 'WALLET_CREDIT_APPROVAL_MODE'` and records `2026.12.08_v27_remove_wallet_credit_approval_mode` in `schema_migrations`.
+   - Zero Data Loss: Preserves all `audit_logs`, `admin_audit_logs`, `wallet_adjustment_requests` (including historical pending requests), `wallet_transactions`, `wallets`, `WALLET_REVERSAL_REQUIRES_DUAL_APPROVAL`, and `WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS`.
+   - Rollback Implications: Rolling back application code without dropping any tables/columns only requires removing the V27 tracking entry (`DELETE FROM schema_migrations WHERE version = '2026.12.08_v27_remove_wallet_credit_approval_mode';`) and, if reverting to pre-V27 code, optionally re-seeding `INSERT IGNORE INTO system_settings (setting_key, setting_value, value_type, category, description) VALUES ('WALLET_CREDIT_APPROVAL_MODE', 'DUAL', 'STRING', 'FINANCE', 'Rollback default');`. Running current V27+ code ignores any stale setting row and always enforces permanent queueing + active Super Admin-only approval/rejection for every `MANUAL_CREDIT`.

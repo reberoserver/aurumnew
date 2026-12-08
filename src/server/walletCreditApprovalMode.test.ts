@@ -27,10 +27,10 @@ import {
 } from './walletService.ts';
 import { apiRouter } from './routes.ts';
 
-test('AURUM Super Admin Single / Dual Manual Wallet Credit Approval Control', async (t) => {
+test('AURUM Permanent Super Admin Manual Wallet Credit Approval Policy', async (t) => {
   const dataDir = path.resolve(process.cwd(), 'data');
   fs.mkdirSync(dataDir, { recursive: true });
-  const testDbPath = path.join(dataDir, `credit_approval_mode_${Date.now()}.db`);
+  const testDbPath = path.join(dataDir, `credit_approval_policy_${Date.now()}.db`);
   const rawDb = await openSqliteSyncOrWasm(testDbPath);
   rawDb.exec('PRAGMA journal_mode = MEMORY;');
   rawDb.exec('PRAGMA foreign_keys = ON;');
@@ -65,7 +65,7 @@ test('AURUM Super Admin Single / Dual Manual Wallet Credit Approval Control', as
   ) {
     ipSeq += 1;
     const headers: Record<string, string> = {
-      'X-Forwarded-For': `10.242.0.${ipSeq}`,
+      'X-Forwarded-For': `10.242.1.${ipSeq}`,
       ...(opts?.headers || {}),
     };
     if (opts?.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -120,7 +120,7 @@ test('AURUM Super Admin Single / Dual Manual Wallet Credit Approval Control', as
   async function seedActor(tag: string, roleId: string, opts?: { isDemo?: boolean }) {
     const id = generateId(`usr_${tag}`);
     const token = generateId(`tok_${tag}`);
-    const email = `${tag}_${Date.now()}_${Math.floor(Math.random() * 1000)}@aurum.test`;
+    const email = `${tag}_${Date.now()}_${Math.floor(Math.random() * 10000)}@aurum.test`;
     const phone = `+24381${String(Math.floor(1000000 + Math.random() * 8999999))}`;
     await testDb.execute(
       `INSERT INTO users (id, email, phone_number, password_hash, status, is_demo)
@@ -143,633 +143,248 @@ test('AURUM Super Admin Single / Dual Manual Wallet Credit Approval Control', as
 
   const superAdmin = await seedActor('superadm', 'ROLE_SUPER_ADMIN');
   const superAdmin2 = await seedActor('superadm2', 'ROLE_SUPER_ADMIN');
+  const superAdmin3 = await seedActor('superadm3', 'ROLE_SUPER_ADMIN');
   const financeAdmin1 = await seedActor('finadm1', 'ROLE_FINANCE_ADMIN');
   const financeAdmin2 = await seedActor('finadm2', 'ROLE_FINANCE_ADMIN');
   const platformAdmin = await seedActor('platadm', 'ROLE_ADMIN');
   const reviewer = await seedActor('rev', 'ROLE_REVIEWER');
   const memberTarget = await seedActor('member', 'ROLE_MEMBER');
 
-  await t.test('CAM-01: Default WALLET_CREDIT_APPROVAL_MODE is DUAL and migration 026 SQL preserves existing settings', async () => {
+  await t.test('CAP-01: Obsolete WALLET_CREDIT_APPROVAL_MODE UI, API, setting, and migration 027 state verified', async () => {
+    // 1. WALLET_CREDIT_APPROVAL_MODE is absent from system_settings after SQLite schema init (V27 cleanup)
     const row = await testDb.queryOne<any>(
       `SELECT setting_value FROM system_settings WHERE setting_key = 'WALLET_CREDIT_APPROVAL_MODE'`
     );
-    assert.equal(row?.setting_value, 'DUAL');
+    assert.equal(row, null);
 
+    // 2. Governance config preserves unrelated settings and no longer exposes creditApprovalMode
     const cfg = await getWalletGovernanceConfig(testDb);
-    assert.equal(cfg.creditApprovalMode, 'DUAL');
+    assert.equal('creditApprovalMode' in (cfg as Record<string, unknown>), false);
     assert.equal(cfg.dualApprovalThresholdUsdCents, 5000);
     assert.equal(cfg.reversalRequiresDualApproval, true);
+    assert.equal(cfg.withdrawalRequiresDualControl, true);
 
+    // 3. Overview endpoint exposes manualCreditRequiresSuperAdminApproval: true and omits creditApprovalMode
     const ovRes = await apiCall('GET', '/admin/wallets/overview', { token: financeAdmin1.token });
     assert.equal(ovRes.status, 200);
-    assert.equal(ovRes.data?.overview?.creditApprovalMode, 'DUAL');
     assert.equal(ovRes.data?.overview?.manualCreditRequiresSuperAdminApproval, true);
+    assert.equal('creditApprovalMode' in (ovRes.data?.overview || {}), false);
 
-    // Verify migration 026 SQL syntax uses INSERT IGNORE (non-overwriting)
-    const migSql = fs.readFileSync(
+    // 4. Obsolete endpoints GET/PUT/PATCH /admin/wallets/settings/credit-approval-mode are removed (404)
+    for (const method of ['GET', 'PUT', 'PATCH'] as const) {
+      const res = await apiCall(method, '/admin/wallets/settings/credit-approval-mode', {
+        token: superAdmin.token,
+        body: method === 'GET' ? undefined : { mode: 'SINGLE' },
+      });
+      assert.equal(res.status, 404, `Expected 404 for ${method} /admin/wallets/settings/credit-approval-mode, got ${res.status}`);
+    }
+
+    // 5. Historical migration 026 remains preserved; additive migration 027 cleans only WALLET_CREDIT_APPROVAL_MODE
+    const mig026 = fs.readFileSync(
       path.resolve(process.cwd(), 'db', 'migrations', '026_wallet_credit_approval_mode.sql'),
       'utf8'
     );
-    assert.match(migSql, /INSERT\s+IGNORE\s+INTO\s+system_settings/i);
-    assert.match(migSql, /WALLET_CREDIT_APPROVAL_MODE/i);
-    assert.match(migSql, /2026\.11\.29_v26_wallet_credit_approval_mode/);
+    assert.match(mig026, /2026\.11\.29_v26_wallet_credit_approval_mode/);
+    const mig027 = fs.readFileSync(
+      path.resolve(process.cwd(), 'db', 'migrations', '027_remove_wallet_credit_approval_mode.sql'),
+      'utf8'
+    );
+    assert.match(mig027, /DELETE\s+FROM\s+system_settings\s+WHERE\s+setting_key\s*=\s*'WALLET_CREDIT_APPROVAL_MODE'/i);
+    assert.match(mig027, /2026\.12\.08_v27_remove_wallet_credit_approval_mode/);
+    assert.doesNotMatch(mig027, /DROP\s+TABLE|TRUNCATE\s+TABLE|DELETE\s+FROM\s+audit_logs|DELETE\s+FROM\s+wallet_/i);
+
+    // 6. Active frontend/API/type/seed files contain zero references to obsolete mode
+    for (const rel of [
+      'src/api.ts',
+      'src/types.ts',
+      'src/components/AdminWalletsTab.tsx',
+      'src/i18n/locales/admin.ts',
+      'src/server/seed.ts',
+    ]) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      assert.doesNotMatch(content, /WALLET_CREDIT_APPROVAL_MODE|creditApprovalMode|WalletCreditApprovalMode|getWalletCreditApprovalMode|updateWalletCreditApprovalMode|credit-approval-mode/);
+    }
   });
 
-  await t.test('CAM-02: Only active Super Admin can view or update WALLET_CREDIT_APPROVAL_MODE', async () => {
-    assert.equal((await apiCall('GET', '/admin/wallets/settings/credit-approval-mode')).status, 401);
-    assert.equal((await apiCall('PUT', '/admin/wallets/settings/credit-approval-mode', { body: { mode: 'SINGLE' } })).status, 401);
+  await t.test('CAP-02: Every MANUAL_CREDIT (1-cent, below-threshold, above-threshold) queues unconditionally and ignores any stale DB row', async () => {
+    const ts = Date.now();
+    // Simulate a legacy installation having a stale WALLET_CREDIT_APPROVAL_MODE='SINGLE' row before V27 runs
+    await testDb.execute(
+      `INSERT OR REPLACE INTO system_settings (setting_key, setting_value, value_type, category)
+       VALUES ('WALLET_CREDIT_APPROVAL_MODE', 'SINGLE', 'STRING', 'FINANCE')`
+    );
 
-    // Finance Admin has wallets.approve + wallets.credit + wallets.debit, yet MUST be 403 here
-    for (const actor of [financeAdmin1, platformAdmin, reviewer, memberTarget]) {
-      const g = await apiCall('GET', '/admin/wallets/settings/credit-approval-mode', { token: actor.token });
-      assert.equal(g.status, 403, `Expected 403 GET for ${actor.email}, got ${g.status}`);
+    const cases = [
+      { label: '1-cent credit', amount: 1, classification: 'PROMO_CREDIT', key: `CAP-1C-${ts}` },
+      { label: 'below-threshold $20 credit', amount: 2000, classification: 'PAYMENT_CORRECTION', key: `CAP-20D-${ts}` },
+      { label: 'above-threshold $65 credit', amount: 6500, classification: 'REFUND', key: `CAP-65D-${ts}` },
+    ];
 
-      const p = await apiCall('PUT', '/admin/wallets/settings/credit-approval-mode', {
-        token: actor.token,
-        body: { mode: 'SINGLE' },
+    const queuedIds: string[] = [];
+    for (const c of cases) {
+      const res = await apiCall('POST', `/admin/wallets/${memberTarget.id}/topup`, {
+        token: financeAdmin1.token,
+        body: {
+          amount: c.amount,
+          classification: c.classification,
+          reason: `Verify ${c.label} queues unconditionally`,
+          idempotencyKey: c.key,
+        },
       });
-      assert.equal(p.status, 403, `Expected 403 PUT for ${actor.email}, got ${p.status}`);
+      assert.equal(res.status, 202, `Expected 202 for ${c.label}, got ${res.status}`);
+      assert.equal(res.data?.queuedForApproval, true);
+      assert.equal(res.data?.requiresDualApproval, true);
+      assert.equal(res.data?.superAdminApprovalRequired, true);
+      assert.equal('approvalMode' in (res.data || {}), false);
+      assert.equal(Number(res.data?.adjustmentRequest?.requires_dual_approval), 1);
+      queuedIds.push(res.data.adjustmentRequest.id);
     }
 
-    // Invalid mode rejected 400 for Super Admin
-    const badMode = await apiCall('PUT', '/admin/wallets/settings/credit-approval-mode', {
-      token: superAdmin.token,
-      body: { mode: 'AUTO_APPROVE' },
-    });
-    assert.equal(badMode.status, 400);
+    // Remove simulated stale row so test state returns clean
+    await testDb.execute(`DELETE FROM system_settings WHERE setting_key = 'WALLET_CREDIT_APPROVAL_MODE'`);
 
-    // Super Admin GET succeeds
-    const okGet = await apiCall('GET', '/admin/wallets/settings/credit-approval-mode', {
-      token: superAdmin.token,
-    });
-    assert.equal(okGet.status, 200);
-    assert.equal(okGet.data?.settingKey, 'WALLET_CREDIT_APPROVAL_MODE');
-    assert.equal(okGet.data?.mode, 'DUAL');
-    assert.equal(okGet.data?.appliesTo, 'MANUAL_CREDIT');
-  });
-
-  await t.test('CAM-03: DUAL mode queues ALL MANUAL_CREDIT requests regardless of amount and requires an independent active Super Admin', async () => {
-    const ts = Date.now();
-    // <= threshold ($20.00 = 2000 cents) STILL queues for active Super Admin approval (no direct posting)
-    const smallQueuedRes = await apiCall('POST', `/admin/wallets/${memberTarget.id}/topup`, {
-      token: financeAdmin1.token,
-      body: {
-        amount: 2000,
-        classification: 'PAYMENT_CORRECTION',
-        reason: 'Small manual credit at or below $50 still requires Super Admin approval',
-        idempotencyKey: `CAM-SMALL-DUAL-${ts}`,
-      },
-    });
-    assert.equal(smallQueuedRes.status, 202);
-    assert.equal(smallQueuedRes.data?.requiresDualApproval, true);
-    assert.equal(smallQueuedRes.data?.superAdminApprovalRequired, true);
-    assert.equal(smallQueuedRes.data?.approvalMode, 'DUAL');
-    const smallReqId = smallQueuedRes.data?.adjustmentRequest?.id;
-    assert.ok(smallReqId);
-
-    // Wallet MUST remain untouched until active Super Admin approves
-    const wPending = await testDb.queryOne<any>('SELECT available_balance FROM wallets WHERE user_id = ?', [memberTarget.id]);
-    assert.equal(Number(wPending.available_balance), 0);
-
-    // Finance Admin (non-Super Admin) CANNOT approve small MANUAL_CREDIT
-    const fin2SmallTry = await apiCall('POST', `/admin/wallets/adjustments/${smallReqId}/decision`, {
-      token: financeAdmin2.token,
-      body: { decision: 'APPROVE', notes: 'Finance Admin attempting small credit approval' },
-    });
-    assert.equal(fin2SmallTry.status, 403);
-    assert.equal(fin2SmallTry.data?.code, 'SUPER_ADMIN_REQUIRED');
-
-    // Active Super Admin approves small MANUAL_CREDIT
-    const superSmallApprove = await apiCall('POST', `/admin/wallets/adjustments/${smallReqId}/decision`, {
-      token: superAdmin2.token,
-      body: { decision: 'APPROVE', notes: 'Super Admin approved $20 credit' },
-    });
-    assert.equal(superSmallApprove.status, 200);
-    assert.equal(superSmallApprove.data?.superAdminApprovalRequired, true);
-    assert.equal(superSmallApprove.data?.request?.approved_by, superAdmin2.id);
-
-    // > threshold ($65.00 = 6500 cents) queues in DUAL mode
-    const queuedRes = await apiCall('POST', `/admin/wallets/${memberTarget.id}/topup`, {
-      token: financeAdmin1.token,
-      body: {
-        amount: 6500,
-        classification: 'REFUND',
-        reason: 'Dual-mode queued manual credit test',
-        idempotencyKey: `CAM-QUEUE-DUAL-${ts}`,
-      },
-    });
-    assert.equal(queuedRes.status, 202);
-    assert.equal(queuedRes.data?.requiresDualApproval, true);
-    assert.equal(queuedRes.data?.superAdminApprovalRequired, true);
-    assert.equal(queuedRes.data?.approvalMode, 'DUAL');
-    const reqId = queuedRes.data?.adjustmentRequest?.id;
-    assert.ok(reqId);
-    assert.equal(Number(queuedRes.data?.adjustmentRequest?.requires_dual_approval), 1);
-
-    // Initiating admin self-approval MUST fail 403
-    const selfDecision = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
-      token: financeAdmin1.token,
-      body: { decision: 'APPROVE', notes: 'Attempting self approval in DUAL mode' },
-    });
-    assert.equal(selfDecision.status, 403);
-
-    // Secondary non-Super-Admin (Finance Admin) MUST also fail 403 SUPER_ADMIN_REQUIRED
-    const fin2LargeTry = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
-      token: financeAdmin2.token,
-      body: { decision: 'APPROVE', notes: 'Finance Admin attempting >$50 credit approval' },
-    });
-    assert.equal(fin2LargeTry.status, 403);
-    assert.equal(fin2LargeTry.data?.code, 'SUPER_ADMIN_REQUIRED');
-
-    // Independent active Super Admin approves
-    const secondDecision = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
-      token: superAdmin2.token,
-      body: { decision: 'APPROVE', notes: 'Active Super Admin approval verified' },
-    });
-    assert.equal(secondDecision.status, 200);
-    assert.equal(secondDecision.data?.approvalMode, 'DUAL');
-    assert.equal(secondDecision.data?.requiresDualApproval, true);
-    assert.equal(secondDecision.data?.superAdminApprovalRequired, true);
-    assert.equal(secondDecision.data?.request?.requested_by, financeAdmin1.id);
-    assert.equal(secondDecision.data?.request?.approved_by, superAdmin2.id);
-
-    const inv = await verifyWalletLedgerInvariants(memberTarget.id);
-    assert.equal(inv.isBalanced, true, `Invariant drift: ${inv.discrepancies.join('; ')}`);
-    const w = await testDb.queryOne<any>('SELECT available_balance FROM wallets WHERE user_id = ?', [memberTarget.id]);
-    assert.equal(Number(w.available_balance), 8500);
-  });
-
-  await t.test('CAM-04: SINGLE mode blocks Finance Admin (403 SUPER_ADMIN_REQUIRED), self-approval (403), and beneficiary approval (403) while allowing another active Super Admin to approve/reject MANUAL_CREDIT', async () => {
-    // Super Admin switches WALLET_CREDIT_APPROVAL_MODE -> SINGLE
-    const putSingle = await apiCall('PUT', '/admin/wallets/settings/credit-approval-mode', {
-      token: superAdmin.token,
-      body: { mode: 'SINGLE', reason: 'Temporary single-admin approval window' },
-    });
-    assert.equal(putSingle.status, 200);
-    assert.equal(putSingle.data?.previousMode, 'DUAL');
-    assert.equal(putSingle.data?.mode, 'SINGLE');
-
-    const auditMode = await testDb.queryOne<any>(
-      `SELECT * FROM audit_logs
-       WHERE action = 'WALLET_CREDIT_APPROVAL_MODE_UPDATED' AND resource_id = 'WALLET_CREDIT_APPROVAL_MODE'
-       ORDER BY created_at DESC LIMIT 1`
-    );
-    assert.ok(auditMode);
-    assert.equal(auditMode.actor_id, superAdmin.id);
-    const parsedAudit = JSON.parse(auditMode.details_json);
-    assert.equal(parsedAudit.previousMode, 'DUAL');
-    assert.equal(parsedAudit.newMode, 'SINGLE');
-
-    const ts = Date.now();
-    const idemKey = `CAM-SINGLE-IDEM-${ts}`;
-    const queueSingle = await apiCall('POST', `/admin/wallets/${memberTarget.id}/topup`, {
-      token: financeAdmin1.token,
-      body: {
-        amount: 7500,
-        classification: 'PAYMENT_CORRECTION',
-        reason: 'Single-mode queued manual credit above threshold',
-        idempotencyKey: idemKey,
-      },
-    });
-    assert.equal(queueSingle.status, 202);
-    assert.equal(queueSingle.data?.requiresDualApproval, false);
-    assert.equal(queueSingle.data?.superAdminApprovalRequired, true);
-    assert.equal(queueSingle.data?.approvalMode, 'SINGLE');
-    assert.equal(Number(queueSingle.data?.adjustmentRequest?.requires_dual_approval), 0);
-    const reqId = queueSingle.data?.adjustmentRequest?.id;
-
-    // Idempotent replay with same key & payload returns 200 without duplicate row
-    const replayRes = await apiCall('POST', `/admin/wallets/${memberTarget.id}/topup`, {
-      token: financeAdmin1.token,
-      body: {
-        amount: 7500,
-        classification: 'PAYMENT_CORRECTION',
-        reason: 'Single-mode queued manual credit above threshold',
-        idempotencyKey: idemKey,
-      },
-    });
-    assert.equal(replayRes.status, 200);
-    assert.equal(replayRes.data?.idempotentReplay, true);
-    assert.equal(replayRes.data?.requiresDualApproval, false);
-    assert.equal(replayRes.data?.superAdminApprovalRequired, true);
-    assert.equal(replayRes.data?.adjustmentRequest?.id, reqId);
-
-    // Same key + different amount -> 409 conflict
-    const conflictRes = await apiCall('POST', `/admin/wallets/${memberTarget.id}/topup`, {
-      token: financeAdmin1.token,
-      body: {
-        amount: 7600,
-        classification: 'PAYMENT_CORRECTION',
-        reason: 'Single-mode queued manual credit above threshold',
-        idempotencyKey: idemKey,
-      },
-    });
-    assert.equal(conflictRes.status, 409);
-
-    // Initiating admin MUST receive HTTP 403 when attempting to APPROVE or REJECT own request in SINGLE mode
-    const initiatorSelfApprove = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
-      token: financeAdmin1.token,
-      body: { decision: 'APPROVE', notes: 'Attempting self-approval in SINGLE mode' },
-    });
-    assert.equal(initiatorSelfApprove.status, 403);
-
-    const initiatorSelfReject = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
-      token: financeAdmin1.token,
-      body: { decision: 'REJECT', notes: 'Attempting self-rejection in SINGLE mode' },
-    });
-    assert.equal(initiatorSelfReject.status, 403);
-
-    // Non-Super-Admin (Finance Admin 2) MUST be denied BOTH APPROVE and REJECT with 403 SUPER_ADMIN_REQUIRED
-    const fin2Approve = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
-      token: financeAdmin2.token,
-      body: { decision: 'APPROVE', notes: 'Finance Admin cannot approve MANUAL_CREDIT in SINGLE mode' },
-    });
-    assert.equal(fin2Approve.status, 403);
-    assert.equal(fin2Approve.data?.code, 'SUPER_ADMIN_REQUIRED');
-
-    const fin2Reject = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
-      token: financeAdmin2.token,
-      body: { decision: 'REJECT', notes: 'Finance Admin cannot reject MANUAL_CREDIT in SINGLE mode' },
-    });
-    assert.equal(fin2Reject.status, 403);
-    assert.equal(fin2Reject.data?.code, 'SUPER_ADMIN_REQUIRED');
-
-    // Direct service check also enforces 403 for initiating administrator in SINGLE mode
-    await assert.rejects(
-      () => decideWalletAdjustment(testDb, { id: financeAdmin1.id, roles: ['ROLE_FINANCE_ADMIN'] }, {
-        requestId: reqId,
-        decision: 'APPROVE',
-        notes: 'Direct service self-approve check',
-      }),
-      (err: any) => err?.statusCode === 403
-    );
-
-    // Another active Super Admin (not requester, not beneficiary) CAN approve and post in SINGLE mode
-    const singleApprove = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
-      token: superAdmin.token,
-      body: { decision: 'APPROVE', notes: 'Active Super Admin single-mode verification complete' },
-    });
-    assert.equal(singleApprove.status, 200);
-    assert.equal(singleApprove.data?.decision, 'APPROVED');
-    assert.equal(singleApprove.data?.approvalMode, 'SINGLE');
-    assert.equal(singleApprove.data?.requiresDualApproval, false);
-    assert.equal(singleApprove.data?.superAdminApprovalRequired, true);
-    assert.equal(singleApprove.data?.request?.requested_by, financeAdmin1.id);
-    assert.equal(singleApprove.data?.request?.approved_by, superAdmin.id);
-    assert.ok(singleApprove.data?.transaction?.id);
-
-    // Repeat decision MUST return 409 and NOT double-post
-    const doubleDecide = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
-      token: superAdmin2.token,
-      body: { decision: 'APPROVE', notes: 'Duplicate approve attempt' },
-    });
-    assert.equal(doubleDecide.status, 409);
-
-    // Super Admin initiating a MANUAL_CREDIT in SINGLE mode STILL cannot self-approve, and beneficiary Super Admin cannot self-approve
-    const superSelfReq = await apiCall('POST', `/admin/wallets/${superAdmin2.id}/topup`, {
-      token: superAdmin.token,
-      body: {
-        amount: 6000,
-        classification: 'REFUND',
-        reason: 'Verify initiator and beneficiary self-locks for Super Admins in SINGLE mode',
-        idempotencyKey: `CAM-BENEF-${ts}`,
-      },
-    });
-    assert.equal(superSelfReq.status, 202);
-    const superSelfReqId = superSelfReq.data?.adjustmentRequest?.id;
-
-    // Initiator Super Admin self-approve -> 403
-    const sa1Self = await apiCall('POST', `/admin/wallets/adjustments/${superSelfReqId}/decision`, {
-      token: superAdmin.token,
-      body: { decision: 'APPROVE', notes: 'Initiator Super Admin self-approve attempt' },
-    });
-    assert.equal(sa1Self.status, 403);
-
-    // Beneficiary Super Admin 2 self-approve -> 403
-    await assert.rejects(
-      () => decideWalletAdjustment(testDb, { id: superAdmin2.id, roles: ['ROLE_SUPER_ADMIN'] }, {
-        requestId: superSelfReqId,
-        decision: 'APPROVE',
-        notes: 'Beneficiary Super Admin self-approve attempt',
-      }),
-      (err: any) => err?.statusCode === 403
-    );
-
-    // Third independent active Super Admin cleanly rejects beneficiary test request
-    const superAdmin3 = await seedActor('superadm3', 'ROLE_SUPER_ADMIN');
-    const rejRes = await apiCall('POST', `/admin/wallets/adjustments/${superSelfReqId}/decision`, {
-      token: superAdmin3.token,
-      body: { decision: 'REJECT', notes: 'Independent Super Admin cleans up beneficiary test request' },
-    });
-    assert.equal(rejRes.status, 200);
-    assert.equal(rejRes.data?.decision, 'REJECTED');
-
-    const inv = await verifyWalletLedgerInvariants(memberTarget.id);
-    assert.equal(inv.isBalanced, true);
-    const w = await testDb.queryOne<any>('SELECT available_balance FROM wallets WHERE user_id = ?', [memberTarget.id]);
-    assert.equal(Number(w.available_balance), 16000);
-  });
-
-  await t.test('CAM-05: Pending requests retain creation-time approval requirement across mode switches and always require active Super Admin for MANUAL_CREDIT', async () => {
-    const ts = Date.now();
-    // Ensure DUAL first
-    await apiCall('PUT', '/admin/wallets/settings/credit-approval-mode', {
-      token: superAdmin.token,
-      body: { mode: 'DUAL', reason: 'Reset to DUAL before queueing pending DUAL request' },
-    });
-
-    const dualReqRes = await apiCall('POST', `/admin/wallets/${memberTarget.id}/topup`, {
-      token: financeAdmin1.token,
-      body: {
-        amount: 6200,
-        classification: 'REFUND',
-        reason: 'Created during DUAL mode before switching to SINGLE',
-        idempotencyKey: `CAM-IMMUT-DUAL-${ts}`,
-      },
-    });
-    assert.equal(dualReqRes.status, 202);
-    const dualReqId = dualReqRes.data?.adjustmentRequest?.id;
-    assert.equal(Number(dualReqRes.data?.adjustmentRequest?.requires_dual_approval), 1);
-
-    const wBeforeSwitch = await testDb.queryOne<any>('SELECT available_balance FROM wallets WHERE user_id = ?', [memberTarget.id]);
-
-    // Switch mode to SINGLE
-    const toSingle = await apiCall('PUT', '/admin/wallets/settings/credit-approval-mode', {
-      token: superAdmin.token,
-      body: { mode: 'SINGLE', reason: 'Switch to SINGLE with pending DUAL request' },
-    });
-    assert.equal(toSingle.status, 200);
-
-    // Must NOT retroactively approve/post existing pending request
-    const pendingAfterSwitch = await testDb.queryOne<any>('SELECT * FROM wallet_adjustment_requests WHERE id = ?', [dualReqId]);
-    assert.equal(pendingAfterSwitch.status, 'PENDING_APPROVAL');
-    assert.equal(Number(pendingAfterSwitch.requires_dual_approval), 1);
-    const wAfterSwitch = await testDb.queryOne<any>('SELECT available_balance FROM wallets WHERE user_id = ?', [memberTarget.id]);
-    assert.equal(Number(wAfterSwitch.available_balance), Number(wBeforeSwitch.available_balance));
-
-    // Initiator still CANNOT approve and Finance Admin CANNOT approve preserved DUAL request
-    const selfTry = await apiCall('POST', `/admin/wallets/adjustments/${dualReqId}/decision`, {
-      token: financeAdmin1.token,
-      body: { decision: 'APPROVE', notes: 'Should remain dual-locked' },
-    });
-    assert.equal(selfTry.status, 403);
-
-    const finTry = await apiCall('POST', `/admin/wallets/adjustments/${dualReqId}/decision`, {
-      token: financeAdmin2.token,
-      body: { decision: 'APPROVE', notes: 'Finance Admin denied Super Admin approval' },
-    });
-    assert.equal(finTry.status, 403);
-    assert.equal(finTry.data?.code, 'SUPER_ADMIN_REQUIRED');
-
-    // Independent active Super Admin approves preserved DUAL request
-    const secApprove = await apiCall('POST', `/admin/wallets/adjustments/${dualReqId}/decision`, {
-      token: superAdmin2.token,
-      body: { decision: 'APPROVE', notes: 'Super Admin approves preserved DUAL request' },
-    });
-    assert.equal(secApprove.status, 200);
-    assert.equal(secApprove.data?.requiresDualApproval, true);
-    assert.equal(secApprove.data?.superAdminApprovalRequired, true);
-
-    // Now queue a request in SINGLE mode, then switch back to DUAL: existing SINGLE request stays single-approvable by Super Admin
-    const singleReqRes = await apiCall('POST', `/admin/wallets/${memberTarget.id}/topup`, {
-      token: financeAdmin1.token,
-      body: {
-        amount: 6400,
-        classification: 'PAYMENT_CORRECTION',
-        reason: 'Created during SINGLE mode before switching to DUAL',
-        idempotencyKey: `CAM-IMMUT-SINGLE-${ts}`,
-      },
-    });
-    assert.equal(singleReqRes.status, 202);
-    const singleReqId = singleReqRes.data?.adjustmentRequest?.id;
-    assert.equal(Number(singleReqRes.data?.adjustmentRequest?.requires_dual_approval), 0);
-
-    await apiCall('PUT', '/admin/wallets/settings/credit-approval-mode', {
-      token: superAdmin.token,
-      body: { mode: 'DUAL', reason: 'Restore DUAL mode with pending SINGLE request' },
-    });
-
-    // Request retains creation-time requires_dual_approval = 0 and was NOT retroactively posted
-    const preservedSingle = await testDb.queryOne<any>('SELECT * FROM wallet_adjustment_requests WHERE id = ?', [singleReqId]);
-    assert.equal(preservedSingle.status, 'PENDING_APPROVAL');
-    assert.equal(Number(preservedSingle.requires_dual_approval), 0);
-
-    // Initiator STILL receives 403 and Finance Admin receives 403 SUPER_ADMIN_REQUIRED
-    const initiatorBlockedAfterRestore = await apiCall('POST', `/admin/wallets/adjustments/${singleReqId}/decision`, {
-      token: financeAdmin1.token,
-      body: { decision: 'APPROVE', notes: 'Initiator still blocked in SINGLE mode' },
-    });
-    assert.equal(initiatorBlockedAfterRestore.status, 403);
-
-    const finBlockedAfterRestore = await apiCall('POST', `/admin/wallets/adjustments/${singleReqId}/decision`, {
-      token: financeAdmin2.token,
-      body: { decision: 'APPROVE', notes: 'Finance Admin blocked on MANUAL_CREDIT' },
-    });
-    assert.equal(finBlockedAfterRestore.status, 403);
-    assert.equal(finBlockedAfterRestore.data?.code, 'SUPER_ADMIN_REQUIRED');
-
-    // Independent active Super Admin approves preserved SINGLE request
-    const singleApproveAfterRestore = await apiCall('POST', `/admin/wallets/adjustments/${singleReqId}/decision`, {
-      token: superAdmin2.token,
-      body: { decision: 'APPROVE', notes: 'Super Admin approves preserved SINGLE request' },
-    });
-    assert.equal(singleApproveAfterRestore.status, 200);
-    assert.equal(singleApproveAfterRestore.data?.approvalMode, 'SINGLE');
-    assert.equal(singleApproveAfterRestore.data?.requiresDualApproval, false);
-    assert.equal(singleApproveAfterRestore.data?.superAdminApprovalRequired, true);
-    assert.equal(singleApproveAfterRestore.data?.request?.requested_by, financeAdmin1.id);
-    assert.equal(singleApproveAfterRestore.data?.request?.approved_by, superAdmin2.id);
-
-    const inv = await verifyWalletLedgerInvariants(memberTarget.id);
-    assert.equal(inv.isBalanced, true);
-  });
-
-  await t.test('CAM-06: Manual debits, compensating reversals, WALLET_REVERSAL_REQUIRES_DUAL_APPROVAL, and threshold remain independent', async () => {
-    const ts = Date.now();
-    // Switch credit approval mode to SINGLE
-    await apiCall('PUT', '/admin/wallets/settings/credit-approval-mode', {
-      token: superAdmin.token,
-      body: { mode: 'SINGLE', reason: 'Verify isolation of debits and reversals while SINGLE is active' },
-    });
-
-    // Verify WALLET_REVERSAL_REQUIRES_DUAL_APPROVAL & WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS were untouched
-    const gov = await getWalletGovernanceConfig(testDb);
-    assert.equal(gov.creditApprovalMode, 'SINGLE');
-    assert.equal(gov.reversalRequiresDualApproval, true);
-    assert.equal(gov.dualApprovalThresholdUsdCents, 5000);
-
-    // 1a. Small manual debit <= threshold ($15.00 = 1500 cents) STILL posts directly by Finance Admin (unrelated control preserved)
-    const smallDebRes = await apiCall('POST', `/admin/wallets/${memberTarget.id}/debit`, {
-      token: financeAdmin1.token,
-      body: {
-        amount: 1500,
-        adjustmentType: 'MANUAL_DEBIT',
-        reason: 'Small manual debit <= $50 threshold preserves direct Finance Admin execution',
-        idempotencyKey: `CAM-SMALL-DEBIT-${ts}`,
-      },
-    });
-    assert.equal(smallDebRes.status, 201);
-    assert.equal(smallDebRes.data?.requiresDualApproval, false);
-
-    // 1b. Manual debit > threshold MUST still enforce DUAL control & Finance Admin can still approve
-    const debRes = await apiCall('POST', `/admin/wallets/${memberTarget.id}/debit`, {
-      token: financeAdmin1.token,
-      body: {
-        amount: 6000,
-        adjustmentType: 'MANUAL_DEBIT',
-        reason: 'Verify manual debit stays strictly dual-controlled in SINGLE credit mode',
-        idempotencyKey: `CAM-DEBIT-DUAL-${ts}`,
-      },
-    });
-    assert.equal(debRes.status, 202);
-    const debReqId = debRes.data?.adjustmentRequest?.id;
-    assert.equal(Number(debRes.data?.adjustmentRequest?.requires_dual_approval), 1);
-
-    // Self-approve on debit MUST fail 403
-    const debSelf = await apiCall('POST', `/admin/wallets/adjustments/${debReqId}/decision`, {
-      token: financeAdmin1.token,
-      body: { decision: 'APPROVE', notes: 'Self-approve debit must be blocked' },
-    });
-    assert.equal(debSelf.status, 403);
-
-    // 2nd Finance Admin approves debit (unchanged non-credit governance)
-    const debSecond = await apiCall('POST', `/admin/wallets/adjustments/${debReqId}/decision`, {
-      token: financeAdmin2.token,
-      body: { decision: 'APPROVE', notes: '2nd admin debit approval' },
-    });
-    assert.equal(debSecond.status, 200);
-    assert.equal(debSecond.data?.requiresDualApproval, true);
-    assert.equal(debSecond.data?.approvalMode, 'DUAL');
-    assert.equal(debSecond.data?.superAdminApprovalRequired, false);
-
-    // 2. Compensating reversal MUST still enforce WALLET_REVERSAL_REQUIRES_DUAL_APPROVAL independently & allow Finance Admin 2nd approval
-    const targetTx = await testDb.queryOne<any>(
-      `SELECT id FROM wallet_transactions
-       WHERE user_id = ? AND direction = 'CREDIT' AND status = 'COMPLETED'
-       ORDER BY created_at DESC LIMIT 1`,
+    // Wallet balances MUST remain untouched while requests are queued
+    const wPending = await testDb.queryOne<any>(
+      'SELECT available_balance, promotional_balance FROM wallets WHERE user_id = ?',
       [memberTarget.id]
     );
-    assert.ok(targetTx?.id);
+    assert.equal(Number(wPending.available_balance), 0);
+    assert.equal(Number(wPending.promotional_balance), 0);
 
-    const revQueue = await apiCall('POST', `/admin/wallets/${memberTarget.id}/reverse`, {
-      token: financeAdmin1.token,
-      body: {
-        transactionId: targetTx.id,
-        reason: 'Verify reversal remains dual-controlled when credit mode is SINGLE',
-      },
+    // Approve 1-cent and $65 credits via active Super Admin; reject $20 credit via active Super Admin
+    const approve1c = await apiCall('POST', `/admin/wallets/adjustments/${queuedIds[0]}/decision`, {
+      token: superAdmin.token,
+      body: { decision: 'APPROVE', notes: 'Active Super Admin approved 1-cent promo credit' },
     });
-    assert.equal(revQueue.status, 202);
-    const revReqId = revQueue.data?.adjustmentRequest?.id;
-    assert.equal(revQueue.data?.adjustmentRequest?.action_type, 'COMPENSATING_REVERSAL');
-    assert.equal(Number(revQueue.data?.adjustmentRequest?.requires_dual_approval), 1);
+    assert.equal(approve1c.status, 200);
+    assert.equal(approve1c.data?.decision, 'APPROVED');
+    assert.equal(approve1c.data?.superAdminApprovalRequired, true);
+    assert.equal('approvalMode' in (approve1c.data || {}), false);
 
-    const revSelf = await apiCall('POST', `/admin/wallets/adjustments/${revReqId}/decision`, {
-      token: financeAdmin1.token,
-      body: { decision: 'APPROVE', notes: 'Self-approve reversal must be blocked' },
+    const reject20d = await apiCall('POST', `/admin/wallets/adjustments/${queuedIds[1]}/decision`, {
+      token: superAdmin2.token,
+      body: { decision: 'REJECT', notes: 'Active Super Admin rejected $20 correction' },
     });
-    assert.equal(revSelf.status, 403);
+    assert.equal(reject20d.status, 200);
+    assert.equal(reject20d.data?.decision, 'REJECTED');
+    assert.equal(reject20d.data?.request?.rejected_by, superAdmin2.id);
 
-    const revSecond = await apiCall('POST', `/admin/wallets/adjustments/${revReqId}/decision`, {
-      token: financeAdmin2.token,
-      body: { decision: 'APPROVE', notes: '2nd admin approves compensating reversal' },
+    const approve65d = await apiCall('POST', `/admin/wallets/adjustments/${queuedIds[2]}/decision`, {
+      token: superAdmin2.token,
+      body: { decision: 'APPROVE', notes: 'Active Super Admin approved $65 refund credit' },
     });
-    assert.equal(revSecond.status, 200);
-    assert.equal(revSecond.data?.requiresDualApproval, true);
-    assert.equal(revSecond.data?.approvalMode, 'DUAL');
-    assert.equal(revSecond.data?.superAdminApprovalRequired, false);
+    assert.equal(approve65d.status, 200);
+    assert.equal(approve65d.data?.decision, 'APPROVED');
 
-    // 3. Even if WALLET_REVERSAL_REQUIRES_DUAL_APPROVAL is disabled, toggling WALLET_CREDIT_APPROVAL_MODE keeps it independent
-    await testDb.execute(
-      `INSERT INTO system_settings (setting_key, setting_value, value_type, category)
-       VALUES ('WALLET_REVERSAL_REQUIRES_DUAL_APPROVAL', 'false', 'BOOLEAN', 'FINANCE')
-       ON CONFLICT(setting_key) DO UPDATE SET setting_value = 'false'`
+    const wAfter = await testDb.queryOne<any>(
+      'SELECT available_balance, promotional_balance FROM wallets WHERE user_id = ?',
+      [memberTarget.id]
     );
-    await apiCall('PUT', '/admin/wallets/settings/credit-approval-mode', {
-      token: superAdmin.token,
-      body: { mode: 'DUAL', reason: 'Restoring DUAL credit mode' },
-    });
-    const govAfter = await getWalletGovernanceConfig(testDb);
-    assert.equal(govAfter.creditApprovalMode, 'DUAL');
-    assert.equal(govAfter.reversalRequiresDualApproval, false);
-
-    // 4. Custom WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS operates independently while MANUAL_CREDIT still enforces active Super Admin approval
-    await testDb.execute(
-      `UPDATE system_settings SET setting_value = '3000' WHERE setting_key = 'WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS'`
-    );
-    await apiCall('PUT', '/admin/wallets/settings/credit-approval-mode', {
-      token: superAdmin.token,
-      body: { mode: 'SINGLE', reason: 'Test independent $30 threshold with SINGLE mode' },
-    });
-    const customThreshQueue = await apiCall('POST', `/admin/wallets/${memberTarget.id}/topup`, {
-      token: financeAdmin1.token,
-      body: {
-        amount: 3500, // > 3000 custom threshold (would have been <= 5000 default)
-        classification: 'REFUND',
-        reason: 'Verify custom threshold 3000 cents is respected in SINGLE mode',
-        idempotencyKey: `CAM-THRESH-${ts}`,
-      },
-    });
-    assert.equal(customThreshQueue.status, 202);
-    assert.equal(customThreshQueue.data?.requiresDualApproval, false);
-    assert.equal(customThreshQueue.data?.superAdminApprovalRequired, true);
-    assert.equal(Number(customThreshQueue.data?.adjustmentRequest?.threshold_rwf), 3000);
-
-    const finCustomTry = await apiCall('POST', `/admin/wallets/adjustments/${customThreshQueue.data.adjustmentRequest.id}/decision`, {
-      token: financeAdmin2.token,
-      body: { decision: 'APPROVE', notes: 'Finance Admin denied' },
-    });
-    assert.equal(finCustomTry.status, 403);
-    assert.equal(finCustomTry.data?.code, 'SUPER_ADMIN_REQUIRED');
-
-    const superCustomApprove = await apiCall('POST', `/admin/wallets/adjustments/${customThreshQueue.data.adjustmentRequest.id}/decision`, {
-      token: superAdmin.token,
-      body: { decision: 'APPROVE', notes: 'Active Super Admin approved' },
-    });
-    assert.equal(superCustomApprove.status, 200);
-    assert.equal(superCustomApprove.data?.superAdminApprovalRequired, true);
-
-    const inv = await verifyWalletLedgerInvariants(memberTarget.id);
-    assert.equal(inv.isBalanced, true, `Invariant drift: ${inv.discrepancies.join('; ')}`);
+    assert.equal(Number(wAfter.promotional_balance), 1);
+    assert.equal(Number(wAfter.available_balance), 6500);
+    assert.equal((await verifyWalletLedgerInvariants(memberTarget.id)).isBalanced, true);
   });
 
-  await t.test('CAM-07: Inactive, expired, suspended, and demo Super Admins cannot approve/reject MANUAL_CREDIT; blocked decisions are audited', async () => {
+  await t.test('CAP-03: Finance Admin and ordinary Admin receive 403 on BOTH approve and reject, with blocked audit logs', async () => {
     const ts = Date.now();
-    // Queue minimal 1-cent MANUAL_CREDIT while DUAL is restored
-    await testDb.execute(
-      `UPDATE system_settings SET setting_value = '5000' WHERE setting_key = 'WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS'`
-    );
-    await apiCall('PUT', '/admin/wallets/settings/credit-approval-mode', {
+    const queueRes = await apiCall('POST', `/admin/wallets/${memberTarget.id}/topup`, {
       token: superAdmin.token,
-      body: { mode: 'DUAL', reason: 'Reset DUAL before CAM-07 edge checks' },
-    });
-
-    const minCredit = await apiCall('POST', `/admin/wallets/${memberTarget.id}/topup`, {
-      token: financeAdmin1.token,
       body: {
-        amount: 1,
-        classification: 'PROMO_CREDIT',
-        reason: 'Minimum 1-cent manual credit still requires active Super Admin',
-        idempotencyKey: `CAM-MIN-${ts}`,
+        amount: 2500,
+        classification: 'PAYMENT_CORRECTION',
+        reason: 'Authorization denial check for non-super-admins',
+        idempotencyKey: `CAP-AUTHZ-${ts}`,
       },
     });
-    assert.equal(minCredit.status, 202);
-    assert.equal(minCredit.data?.superAdminApprovalRequired, true);
-    const reqId = minCredit.data?.adjustmentRequest?.id;
+    assert.equal(queueRes.status, 202);
+    const reqId = queueRes.data.adjustmentRequest.id;
 
-    // 1. Soft-inactive user_roles assignment (is_active = 0)
+    // Finance Admin (has wallets.approve permission) receives 403 SUPER_ADMIN_REQUIRED on APPROVE & REJECT + audit log
+    for (const actor of [financeAdmin1, financeAdmin2]) {
+      for (const decision of ['APPROVE', 'REJECT'] as const) {
+        const res = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
+          token: actor.token,
+          body: { decision, notes: `Finance Admin ${decision} attempt` },
+        });
+        assert.equal(res.status, 403, `Expected 403 ${decision} for ${actor.email}, got ${res.status}`);
+        assert.equal(res.data?.code, 'SUPER_ADMIN_REQUIRED');
+
+        const blockedAudit = await testDb.queryOne<any>(
+          `SELECT * FROM audit_logs
+           WHERE action = 'ADMIN_WALLET_ADJUSTMENT_BLOCKED' AND resource_id = ? AND actor_id = ?
+           ORDER BY created_at DESC LIMIT 1`,
+          [reqId, actor.id]
+        );
+        assert.ok(blockedAudit, `Expected ADMIN_WALLET_ADJUSTMENT_BLOCKED audit log for ${actor.email}`);
+        assert.equal(JSON.parse(blockedAudit.details_json).code, 'SUPER_ADMIN_REQUIRED');
+      }
+    }
+
+    // Ordinary Admin (ROLE_ADMIN) receives 403 on HTTP and 403 SUPER_ADMIN_REQUIRED inside decideWalletAdjustment
+    for (const decision of ['APPROVE', 'REJECT'] as const) {
+      const httpRes = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
+        token: platformAdmin.token,
+        body: { decision, notes: `Ordinary Admin ${decision} attempt` },
+      });
+      assert.equal(httpRes.status, 403);
+      await assert.rejects(
+        () => decideWalletAdjustment(testDb, { id: platformAdmin.id, roles: ['ROLE_ADMIN'] }, {
+          requestId: reqId,
+          decision,
+          notes: `Direct service check for ordinary Admin ${decision}`,
+        }),
+        (err: any) => err?.statusCode === 403 && err?.code === 'SUPER_ADMIN_REQUIRED'
+      );
+    }
+
+    // Reviewer and Member also receive 403
+    for (const actor of [reviewer, memberTarget]) {
+      const res = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
+        token: actor.token,
+        body: { decision: 'APPROVE', notes: 'Unauthorized role attempt' },
+      });
+      assert.equal(res.status, 403);
+    }
+
+    // Cleanly reject via independent active Super Admin
+    const cleanReject = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
+      token: superAdmin2.token,
+      body: { decision: 'REJECT', notes: 'Active Super Admin rejects test request' },
+    });
+    assert.equal(cleanReject.status, 200);
+    assert.equal(cleanReject.data?.decision, 'REJECTED');
+  });
+
+  await t.test('CAP-04: Inactive, expired, suspended, soft-deleted, and demo Super Admin accounts are rejected inside transaction', async () => {
+    const ts = Date.now();
+    const queueRes = await apiCall('POST', `/admin/wallets/${memberTarget.id}/topup`, {
+      token: financeAdmin1.token,
+      body: {
+        amount: 1000,
+        classification: 'REFUND',
+        reason: 'Super Admin account eligibility enforcement test',
+        idempotencyKey: `CAP-ELIG-${ts}`,
+      },
+    });
+    assert.equal(queueRes.status, 202);
+    const reqId = queueRes.data.adjustmentRequest.id;
+
+    // 1. Inactive user_roles assignment (is_active = 0)
     const inactiveRoleSA = await seedActor('sa_inact', 'ROLE_SUPER_ADMIN');
     await testDb.execute(
       `UPDATE user_roles SET is_active = 0 WHERE user_id = ? AND role_id = 'ROLE_SUPER_ADMIN'`,
       [inactiveRoleSA.id]
     );
-    await assert.rejects(
-      () => decideWalletAdjustment(testDb, { id: inactiveRoleSA.id, roles: ['ROLE_SUPER_ADMIN'] }, {
-        requestId: reqId,
-        decision: 'APPROVE',
-        notes: 'Inactive role assignment must fail',
-      }),
-      (err: any) => err?.statusCode === 403 && err?.code === 'SUPER_ADMIN_REQUIRED'
-    );
+    for (const decision of ['APPROVE', 'REJECT'] as const) {
+      await assert.rejects(
+        () => decideWalletAdjustment(testDb, { id: inactiveRoleSA.id, roles: ['ROLE_SUPER_ADMIN'] }, {
+          requestId: reqId,
+          decision,
+          notes: 'Inactive role assignment must fail',
+        }),
+        (err: any) => err?.statusCode === 403 && err?.code === 'SUPER_ADMIN_REQUIRED'
+      );
+    }
 
     // 2. Expired user_roles assignment (expires_at in the past)
     const expiredRoleSA = await seedActor('sa_exp', 'ROLE_SUPER_ADMIN');
@@ -777,14 +392,16 @@ test('AURUM Super Admin Single / Dual Manual Wallet Credit Approval Control', as
       `UPDATE user_roles SET expires_at = ? WHERE user_id = ? AND role_id = 'ROLE_SUPER_ADMIN'`,
       [toSqlDateTime(new Date(Date.now() - 3600_000)), expiredRoleSA.id]
     );
-    await assert.rejects(
-      () => decideWalletAdjustment(testDb, { id: expiredRoleSA.id, roles: ['ROLE_SUPER_ADMIN'] }, {
-        requestId: reqId,
-        decision: 'REJECT',
-        notes: 'Expired Super Admin role must fail',
-      }),
-      (err: any) => err?.statusCode === 403 && err?.code === 'SUPER_ADMIN_REQUIRED'
-    );
+    for (const decision of ['APPROVE', 'REJECT'] as const) {
+      await assert.rejects(
+        () => decideWalletAdjustment(testDb, { id: expiredRoleSA.id, roles: ['ROLE_SUPER_ADMIN'] }, {
+          requestId: reqId,
+          decision,
+          notes: 'Expired Super Admin role must fail',
+        }),
+        (err: any) => err?.statusCode === 403 && err?.code === 'SUPER_ADMIN_REQUIRED'
+      );
+    }
 
     // 3. Suspended user with active ROLE_SUPER_ADMIN row
     const suspendedSA = await seedActor('sa_susp', 'ROLE_SUPER_ADMIN');
@@ -798,7 +415,22 @@ test('AURUM Super Admin Single / Dual Manual Wallet Credit Approval Control', as
       (err: any) => err?.statusCode === 403 && err?.code === 'SUPER_ADMIN_REQUIRED'
     );
 
-    // 4. Demo Super Admin
+    // 4. Soft-deleted Super Admin user (deleted_at set while role row still exists)
+    const deletedSA = await seedActor('sa_del', 'ROLE_SUPER_ADMIN');
+    await testDb.execute(
+      `UPDATE users SET deleted_at = ? WHERE id = ?`,
+      [toSqlDateTime(new Date(Date.now() - 60_000)), deletedSA.id]
+    );
+    await assert.rejects(
+      () => decideWalletAdjustment(testDb, { id: deletedSA.id, roles: ['ROLE_SUPER_ADMIN'] }, {
+        requestId: reqId,
+        decision: 'APPROVE',
+        notes: 'Soft-deleted Super Admin must fail',
+      }),
+      (err: any) => err?.statusCode === 403 && err?.code === 'SUPER_ADMIN_REQUIRED'
+    );
+
+    // 5. Demo Super Admin
     const demoSA = await seedActor('sa_demo', 'ROLE_SUPER_ADMIN', { isDemo: true });
     await assert.rejects(
       () => decideWalletAdjustment(testDb, { id: demoSA.id, roles: ['ROLE_SUPER_ADMIN'] }, {
@@ -809,29 +441,236 @@ test('AURUM Super Admin Single / Dual Manual Wallet Credit Approval Control', as
       (err: any) => err?.statusCode === 403 && err?.code === 'SUPER_ADMIN_REQUIRED'
     );
 
-    // 5. Finance Admin HTTP attempt records ADMIN_WALLET_ADJUSTMENT_BLOCKED audit event
-    const blockedHttp = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
-      token: financeAdmin2.token,
-      body: { decision: 'APPROVE', notes: 'Blocked non-super-admin audit verification' },
-    });
-    assert.equal(blockedHttp.status, 403);
-    assert.equal(blockedHttp.data?.code, 'SUPER_ADMIN_REQUIRED');
-    const blockedAudit = await testDb.queryOne<any>(
-      `SELECT * FROM audit_logs WHERE action = 'ADMIN_WALLET_ADJUSTMENT_BLOCKED' AND resource_id = ? AND actor_id = ?
-       ORDER BY created_at DESC LIMIT 1`,
-      [reqId, financeAdmin2.id]
-    );
-    assert.ok(blockedAudit);
-    assert.equal(JSON.parse(blockedAudit.details_json).code, 'SUPER_ADMIN_REQUIRED');
-
-    // Cleanly approve via genuine active Super Admin
-    const validSuperApprove = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
+    // Cleanly reject via genuine active Super Admin
+    const cleanRes = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
       token: superAdmin.token,
-      body: { decision: 'APPROVE', notes: 'Genuine active Super Admin approves 1-cent promo credit' },
+      body: { decision: 'REJECT', notes: 'Active Super Admin closes eligibility check' },
     });
-    assert.equal(validSuperApprove.status, 200);
-    assert.equal(validSuperApprove.data?.superAdminApprovalRequired, true);
+    assert.equal(cleanRes.status, 200);
+  });
+
+  await t.test('CAP-05: Legacy pending MANUAL_CREDIT requests from historical SINGLE and DUAL modes remain Super Admin-only', async () => {
+    const walletRow = await testDb.queryOne<any>('SELECT id FROM wallets WHERE user_id = ?', [memberTarget.id]);
+    const nowSql = toSqlDateTime();
+
+    const legacySingleReqId = generateId('war_leg_single');
+    const legacyDualReqId = generateId('war_leg_dual');
+
+    // Legacy pending request created under historical SINGLE mode (requires_dual_approval = 0)
+    await testDb.execute(
+      `INSERT INTO wallet_adjustment_requests (
+        id, request_reference, wallet_id, user_id, action_type, transaction_type,
+        funding_classification, funding_source_type, amount, currency, is_withdrawable,
+        reason, status, requires_dual_approval, threshold_rwf, requested_by, idempotency_key, created_at
+      ) VALUES (?, ?, ?, ?, 'MANUAL_CREDIT', 'REFUND_CREDIT', 'REFUND', 'REFUND_SOURCE', 1200, 'USD', 1, ?, 'PENDING_APPROVAL', 0, 5000, ?, ?, ?)`,
+      [legacySingleReqId, `WAR-LEG-S-${Date.now()}`, walletRow.id, memberTarget.id, 'Legacy SINGLE mode pending credit', financeAdmin1.id, `LEG-SINGLE-${Date.now()}`, nowSql]
+    );
+
+    // Legacy pending request created under historical DUAL mode (requires_dual_approval = 1)
+    await testDb.execute(
+      `INSERT INTO wallet_adjustment_requests (
+        id, request_reference, wallet_id, user_id, action_type, transaction_type,
+        funding_classification, funding_source_type, amount, currency, is_withdrawable,
+        reason, status, requires_dual_approval, threshold_rwf, requested_by, idempotency_key, created_at
+      ) VALUES (?, ?, ?, ?, 'MANUAL_CREDIT', 'REFUND_CREDIT', 'REFUND', 'REFUND_SOURCE', 1800, 'USD', 1, ?, 'PENDING_APPROVAL', 1, 5000, ?, ?, ?)`,
+      [legacyDualReqId, `WAR-LEG-D-${Date.now()}`, walletRow.id, memberTarget.id, 'Legacy DUAL mode pending credit', financeAdmin1.id, `LEG-DUAL-${Date.now()}`, nowSql]
+    );
+
+    for (const reqId of [legacySingleReqId, legacyDualReqId]) {
+      // Finance Admin blocked 403 SUPER_ADMIN_REQUIRED on both legacy SINGLE & DUAL rows
+      const finTry = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
+        token: financeAdmin2.token,
+        body: { decision: 'APPROVE', notes: 'Finance Admin attempting legacy credit approval' },
+      });
+      assert.equal(finTry.status, 403);
+      assert.equal(finTry.data?.code, 'SUPER_ADMIN_REQUIRED');
+
+      // Initiator self-decision blocked 403
+      const selfTry = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
+        token: financeAdmin1.token,
+        body: { decision: 'REJECT', notes: 'Initiator self-rejection must fail' },
+      });
+      assert.equal(selfTry.status, 403);
+    }
+
+    // Active independent Super Admin approves legacy SINGLE row and rejects legacy DUAL row
+    const approveSingleLegacy = await apiCall('POST', `/admin/wallets/adjustments/${legacySingleReqId}/decision`, {
+      token: superAdmin.token,
+      body: { decision: 'APPROVE', notes: 'Super Admin approves legacy SINGLE pending request' },
+    });
+    assert.equal(approveSingleLegacy.status, 200);
+    assert.equal(approveSingleLegacy.data?.decision, 'APPROVED');
+    assert.equal(approveSingleLegacy.data?.superAdminApprovalRequired, true);
+
+    const rejectDualLegacy = await apiCall('POST', `/admin/wallets/adjustments/${legacyDualReqId}/decision`, {
+      token: superAdmin2.token,
+      body: { decision: 'REJECT', notes: 'Super Admin rejects legacy DUAL pending request' },
+    });
+    assert.equal(rejectDualLegacy.status, 200);
+    assert.equal(rejectDualLegacy.data?.decision, 'REJECTED');
+
+    assert.equal((await verifyWalletLedgerInvariants(memberTarget.id)).isBalanced, true);
+  });
+
+  await t.test('CAP-06: Initiator self-approval, beneficiary self-approval, idempotent replay, and exactly-once ledger posting', async () => {
+    const ts = Date.now();
+    const idemKey = `CAP-IDEM-${ts}`;
+
+    // Super Admin 1 queues credit for Super Admin 2's wallet
+    const q1 = await apiCall('POST', `/admin/wallets/${superAdmin2.id}/topup`, {
+      token: superAdmin.token,
+      body: {
+        amount: 3300,
+        classification: 'REFUND',
+        reason: 'Idempotency & self/beneficiary SoD test',
+        idempotencyKey: idemKey,
+      },
+    });
+    assert.equal(q1.status, 202);
+    const reqId = q1.data.adjustmentRequest.id;
+
+    // Idempotent replay with same key & payload returns 200 without creating a second request row
+    const replay = await apiCall('POST', `/admin/wallets/${superAdmin2.id}/topup`, {
+      token: superAdmin.token,
+      body: {
+        amount: 3300,
+        classification: 'REFUND',
+        reason: 'Idempotency & self/beneficiary SoD test',
+        idempotencyKey: idemKey,
+      },
+    });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.data?.idempotentReplay, true);
+    assert.equal(replay.data?.adjustmentRequest?.id, reqId);
+
+    // Same idempotency key with mismatched amount returns 409 conflict
+    const mismatch = await apiCall('POST', `/admin/wallets/${superAdmin2.id}/topup`, {
+      token: superAdmin.token,
+      body: {
+        amount: 3400,
+        classification: 'REFUND',
+        reason: 'Idempotency & self/beneficiary SoD test',
+        idempotencyKey: idemKey,
+      },
+    });
+    assert.equal(mismatch.status, 409);
+
+    // Initiator Super Admin 1 CANNOT approve or reject own request (403)
+    for (const decision of ['APPROVE', 'REJECT'] as const) {
+      const selfRes = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
+        token: superAdmin.token,
+        body: { decision, notes: `Initiator self-${decision} must fail` },
+      });
+      assert.equal(selfRes.status, 403);
+      const blockedAudit = await testDb.queryOne<any>(
+        `SELECT * FROM audit_logs
+         WHERE action = 'ADMIN_WALLET_ADJUSTMENT_BLOCKED' AND resource_id = ? AND actor_id = ?
+         ORDER BY created_at DESC LIMIT 1`,
+        [reqId, superAdmin.id]
+      );
+      assert.ok(blockedAudit, 'Blocked initiator decision must emit audit record');
+    }
+
+    // Beneficiary Super Admin 2 CANNOT approve or reject own wallet credit (403)
+    await assert.rejects(
+      () => decideWalletAdjustment(testDb, { id: superAdmin2.id, roles: ['ROLE_SUPER_ADMIN'] }, {
+        requestId: reqId,
+        decision: 'APPROVE',
+        notes: 'Beneficiary self-approve must fail',
+      }),
+      (err: any) => err?.statusCode === 403
+    );
+
+    // Third independent active Super Admin approves cleanly
+    const approveOnce = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
+      token: superAdmin3.token,
+      body: { decision: 'APPROVE', notes: 'Independent Super Admin posts credit' },
+    });
+    assert.equal(approveOnce.status, 200);
+    assert.ok(approveOnce.data?.transaction?.id);
+
+    // Duplicate APPROVE returns 409 and posts ledger transaction exactly once
+    const approveTwice = await apiCall('POST', `/admin/wallets/adjustments/${reqId}/decision`, {
+      token: superAdmin3.token,
+      body: { decision: 'APPROVE', notes: 'Duplicate approval replay check' },
+    });
+    assert.equal(approveTwice.status, 409);
+
+    const postedRows = await testDb.queryAll<any>(
+      `SELECT id FROM wallet_transactions WHERE reference_type = 'ADMIN_ADJUSTMENT_REQUEST' AND reference_id = ?`,
+      [reqId]
+    );
+    assert.equal(postedRows.length, 1);
+    assert.equal((await verifyWalletLedgerInvariants(superAdmin2.id)).isBalanced, true);
+  });
+
+  await t.test('CAP-07: Manual debits, compensating reversals, withdrawal dual-control, and company funding remain unchanged', async () => {
+    const ts = Date.now();
+
+    // 1. Below-threshold manual debit ($5 = 500 cents) STILL posts directly (201) by Finance Admin
+    const smallDeb = await apiCall('POST', `/admin/wallets/${memberTarget.id}/debit`, {
+      token: financeAdmin1.token,
+      body: {
+        amount: 500,
+        adjustmentType: 'MANUAL_DEBIT',
+        reason: 'Below-threshold manual debit retains direct Finance Admin execution',
+        idempotencyKey: `CAP-SM-DEB-${ts}`,
+      },
+    });
+    assert.equal(smallDeb.status, 201);
+    assert.equal(smallDeb.data?.requiresDualApproval, false);
+
+    // 2. Above-threshold manual debit ($52 = 5200 cents) queues & can still be approved by 2nd Finance Admin
+    const largeDeb = await apiCall('POST', `/admin/wallets/${memberTarget.id}/debit`, {
+      token: financeAdmin1.token,
+      body: {
+        amount: 5200,
+        adjustmentType: 'MANUAL_DEBIT',
+        reason: 'Above-threshold manual debit retains dual Finance Admin approval',
+        idempotencyKey: `CAP-LG-DEB-${ts}`,
+      },
+    });
+    assert.equal(largeDeb.status, 202);
+    const largeDebId = largeDeb.data.adjustmentRequest.id;
+    const fin2DebApprove = await apiCall('POST', `/admin/wallets/adjustments/${largeDebId}/decision`, {
+      token: financeAdmin2.token,
+      body: { decision: 'APPROVE', notes: 'Finance Admin 2 approves dual debit' },
+    });
+    assert.equal(fin2DebApprove.status, 200);
+    assert.equal(fin2DebApprove.data?.superAdminApprovalRequired, false);
+
+    // 3. Compensating reversal queues & can still be approved by 2nd Finance Admin
+    const targetTx = await testDb.queryOne<any>(
+      `SELECT id FROM wallet_transactions
+       WHERE user_id = ? AND direction = 'CREDIT' AND status = 'COMPLETED' AND amount <= 2000
+       ORDER BY created_at DESC LIMIT 1`,
+      [memberTarget.id]
+    );
+    assert.ok(targetTx?.id);
+
+    const revQueue = await apiCall('POST', `/admin/wallets/${memberTarget.id}/reverse`, {
+      token: financeAdmin1.token,
+      body: { transactionId: targetTx.id, reason: 'Verify reversal governance unchanged' },
+    });
+    assert.equal(revQueue.status, 202);
+    const fin2RevApprove = await apiCall('POST', `/admin/wallets/adjustments/${revQueue.data.adjustmentRequest.id}/decision`, {
+      token: financeAdmin2.token,
+      body: { decision: 'APPROVE', notes: 'Finance Admin 2 approves compensating reversal' },
+    });
+    assert.equal(fin2RevApprove.status, 200);
+    assert.equal(fin2RevApprove.data?.superAdminApprovalRequired, false);
+
+    // 4. Withdrawal dual-control and company funding settings/endpoints remain intact
+    const govAfter = await getWalletGovernanceConfig(testDb);
+    assert.equal(govAfter.reversalRequiresDualApproval, true);
+    assert.equal(govAfter.dualApprovalThresholdUsdCents, 5000);
+    assert.equal(govAfter.withdrawalRequiresDualControl, true);
+
+    const companyFundingRes = await apiCall('GET', '/admin/company-funds', { token: financeAdmin1.token });
+    assert.equal(companyFundingRes.status, 200);
+    const wdrListRes = await apiCall('GET', '/admin/wallets/withdrawals', { token: financeAdmin1.token });
+    assert.equal(wdrListRes.status, 200);
+
     assert.equal((await verifyWalletLedgerInvariants(memberTarget.id)).isBalanced, true);
   });
 });
-

@@ -6,7 +6,7 @@
 export const APP_VERSION = '1.3.6';
 export const APP_PREVIOUS_VERSION = '1.3.5';
 export const APP_RELEASE_DATE = '2026-11-29';
-export const LATEST_MIGRATION_VERSION = '2026.11.29_v26_wallet_credit_approval_mode';
+export const LATEST_MIGRATION_VERSION = '2026.12.08_v27_remove_wallet_credit_approval_mode';
 
 export const RELEASE_PACKAGES = {
   cpanel: `aurum-cpanel-release-v${APP_VERSION}.zip`,

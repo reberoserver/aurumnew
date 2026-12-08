@@ -473,7 +473,7 @@ test('4. inspectStagingDatabaseReadOnly inspects staging metadata with zero muta
   assert.equal(report.readOnly, true);
   assert.equal(report.target.database, 'newsycpt_paidstaged');
   assert.equal(report.stagingDemoCompatibility.enabled, true);
-  assert.equal(report.migrations.plannedCount, 26);
+  assert.equal(report.migrations.plannedCount, 27);
   assert.equal(report.migrations.registryChecksumMismatches.length, 0);
   assert.equal(report.migrations.partialRuns.length, 1);
   assert.equal(report.schemaCapabilities.referralCampaignsHasLegacyRwfColumns, true);

@@ -796,7 +796,7 @@ ${ctx.summary}
 - DRC Market Config & Trilingual i18n (FR / EN / LN): \`src/config/market.ts\`, \`src/i18n/LanguageContext.tsx\`, \`src/i18n/translations.ts\`, \`src/i18n/locales/*.ts\`, \`src/server/i18n.ts\`
 - Server, RBAC, Referrals, Wallets & Database: \`server.ts\`, \`src/server/routes.ts\`, \`src/server/referralService.ts\`, \`src/server/rbacService.ts\`, \`src/server/rbacCatalog.ts\`, \`src/server/businessDirectoryService.ts\`, \`src/server/companyFundingService.ts\`, \`src/server/walletService.ts\`, \`src/server/idempotency.ts\`, \`src/server/db.ts\`, \`src/server/dbMysql.ts\`, \`src/server/mariadbTestPolicy.ts\`, \`src/server/mariadb025Verifier.ts\`, \`scripts/verifyMariadb025Hardening.ts\`, \`src/server/seed.ts\`, \`src/server/tests.ts\`, \`src/server/rbacTests.ts\`, \`src/server/bilingualTests.ts\`
 - Frontend & Admin Governance: \`src/App.tsx\`, \`src/api.ts\`, \`src/types.ts\`, \`src/hooks/usePermissions.ts\`, \`src/components/rbac/PermissionGate.tsx\`, \`src/components/AdminSidebarConfig.ts\`, \`src/components/AdminRolesPermissionsTab.tsx\`, \`src/components/AdminDashboard.tsx\`, \`src/components/AdminReferralsTab.tsx\`, \`src/components/ReferralDashboardSection.tsx\`, \`src/components/AuthModal.tsx\`, \`src/components/Navbar.tsx\`, \`src/components/PublicLanding.tsx\`, \`src/components/BusinessDirectorySection.tsx\`, \`src/components/MemberDashboard.tsx\`, \`src/components/MemberWalletSection.tsx\`, \`src/components/ClientDashboard.tsx\`, \`src/components/AdminDirectoryTab.tsx\`, \`src/components/AdminWalletsTab.tsx\`
-- Database Migrations, Pre-Migration Audit & Docs: \`db/migrations/011_*.sql\` through \`db/migrations/026_*.sql\`, \`db/pre_migration_022_report.sql\`, \`db/MIGRATION_CHECKSUMS.sha256\`, \`db/MIGRATION_README.txt\`, \`DEPLOYMENT_CPANEL.md\`
+- Database Migrations, Pre-Migration Audit & Docs: \`db/migrations/011_*.sql\` through \`db/migrations/027_*.sql\`, \`db/pre_migration_022_report.sql\`, \`db/MIGRATION_CHECKSUMS.sha256\`, \`db/MIGRATION_README.txt\`, \`DEPLOYMENT_CPANEL.md\`
 
 ## Release Packages & Checksums
 | Package Filename | Size | SHA-256 Checksum |
@@ -953,7 +953,7 @@ def inspect_zip(path):
                 raise RuntimeError(f"package.json version mismatch in {path}: {pkg.get('version')} != {version}")
         return names
 
-V11_TO_V26 = (
+V11_TO_V27 = (
     'db/migrations/011_company_funding_workflow.sql',
     'db/migrations/012_drc_localization_demo_marketplace.sql',
     'db/migrations/013_drc_launch_demo_directory_ledger.sql',
@@ -970,24 +970,25 @@ V11_TO_V26 = (
     'db/migrations/024_clean_usd_referral_schema.sql',
     'db/migrations/025_wallet_hardening_idempotency_and_reversal_proof.sql',
     'db/migrations/026_wallet_credit_approval_mode.sql',
+    'db/migrations/027_remove_wallet_credit_approval_mode.sql',
 )
 
 c_names = inspect_zip(cpanel_zip)
-for req in ('dist/index.html', 'dist-server/server.cjs', 'app.js', 'migrate.js', 'package.json', 'package-lock.json', 'db/mysql_migration.sql', *V11_TO_V26, 'db/pre_migration_022_report.sql', 'db/MIGRATION_CHECKSUMS.sha256', 'RELEASE_MANIFEST.md', 'DEPLOYMENT_CPANEL.md'):
+for req in ('dist/index.html', 'dist-server/server.cjs', 'app.js', 'migrate.js', 'package.json', 'package-lock.json', 'db/mysql_migration.sql', *V11_TO_V27, 'db/pre_migration_022_report.sql', 'db/MIGRATION_CHECKSUMS.sha256', 'RELEASE_MANIFEST.md', 'DEPLOYMENT_CPANEL.md'):
     if req not in c_names:
         raise RuntimeError(f"Missing {req} in {cpanel_zip}")
 if any(n.startswith('src/') or n == 'server.ts' for n in c_names):
     raise RuntimeError(f"Development source unexpectedly leaked into {cpanel_zip}")
 
 d_names = inspect_zip(dev_zip)
-for req in ('src/version.ts', 'src/server/runtimeConfig.ts', 'src/server/idempotency.ts', 'src/server/mariadbTestPolicy.ts', 'src/server/mariadb025Verifier.ts', 'scripts/verifyMariadb025Hardening.ts', 'src/config/market.ts', 'src/i18n/translations.ts', 'src/server/referralService.ts', 'src/server/rbacService.ts', 'src/server/rbacCatalog.ts', 'src/server/rbacTests.ts', 'src/server/bilingualTests.ts', 'src/server/businessDirectoryService.ts', 'src/server/companyFundingService.ts', 'src/server/walletService.ts', 'src/components/admin/UserManagement.tsx', 'src/components/AuthModal.tsx', 'src/components/AdminRolesPermissionsTab.tsx', 'src/components/AdminSidebarConfig.ts', 'src/components/AdminReferralsTab.tsx', 'src/components/ReferralDashboardSection.tsx', 'src/components/AdminDirectoryTab.tsx', 'src/components/BusinessDirectorySection.tsx', 'src/components/MemberWalletSection.tsx', 'src/components/AdminWalletsTab.tsx', 'scripts/release.mjs', 'server.ts', 'package.json', *V11_TO_V26, 'db/pre_migration_022_report.sql', 'RELEASE_MANIFEST.md'):
+for req in ('src/version.ts', 'src/server/runtimeConfig.ts', 'src/server/idempotency.ts', 'src/server/mariadbTestPolicy.ts', 'src/server/mariadb025Verifier.ts', 'scripts/verifyMariadb025Hardening.ts', 'src/config/market.ts', 'src/i18n/translations.ts', 'src/server/referralService.ts', 'src/server/rbacService.ts', 'src/server/rbacCatalog.ts', 'src/server/rbacTests.ts', 'src/server/bilingualTests.ts', 'src/server/businessDirectoryService.ts', 'src/server/companyFundingService.ts', 'src/server/walletService.ts', 'src/components/admin/UserManagement.tsx', 'src/components/AuthModal.tsx', 'src/components/AdminRolesPermissionsTab.tsx', 'src/components/AdminSidebarConfig.ts', 'src/components/AdminReferralsTab.tsx', 'src/components/ReferralDashboardSection.tsx', 'src/components/AdminDirectoryTab.tsx', 'src/components/BusinessDirectorySection.tsx', 'src/components/MemberWalletSection.tsx', 'src/components/AdminWalletsTab.tsx', 'scripts/release.mjs', 'server.ts', 'package.json', *V11_TO_V27, 'db/pre_migration_022_report.sql', 'RELEASE_MANIFEST.md'):
     if req not in d_names:
         raise RuntimeError(f"Missing {req} in {dev_zip}")
 if any(n.startswith('dist/') or n.startswith('dist-server/') for n in d_names):
     raise RuntimeError(f"Compiled build artifacts unexpectedly leaked into {dev_zip}")
 
 s_names = inspect_zip(sql_zip)
-for req in ('db/mysql_migration.sql', 'db/migrations/002_phase1_external_clients_funding.sql', *V11_TO_V26, 'db/pre_migration_022_report.sql', 'db/MIGRATION_CHECKSUMS.sha256', 'db/MIGRATION_README.txt', 'RELEASE_MANIFEST.md'):
+for req in ('db/mysql_migration.sql', 'db/migrations/002_phase1_external_clients_funding.sql', *V11_TO_V27, 'db/pre_migration_022_report.sql', 'db/MIGRATION_CHECKSUMS.sha256', 'db/MIGRATION_README.txt', 'RELEASE_MANIFEST.md'):
     if req not in s_names:
         raise RuntimeError(f"Missing {req} in {sql_zip}")
 print("ZIP_VERIFICATION_OK")

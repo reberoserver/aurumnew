@@ -10692,8 +10692,8 @@ export async function runAutomatedTestSuite(): Promise<{
         }
       });
 
-      // TEST-165: Migrations 016–025 MariaDB 11.4.13 Additive DDL, MysqlDatabase V1–V25 Plan & V1–V25 SHA-256 Checksums
-      await test('TEST-165', 'DB_MIGRATIONS', 'Migrations 016–025 MariaDB 11.4.13 Additive DDL, MysqlDatabase V1–V25 Plan & V1–V25 SHA-256 Checksums Verified', async () => {
+      // TEST-165: Migrations 016–027 MariaDB 11.4.13 Additive DDL, MysqlDatabase V1–V27 Plan & V1–V27 SHA-256 Checksums
+      await test('TEST-165', 'DB_MIGRATIONS', 'Migrations 016–027 MariaDB 11.4.13 Additive DDL, MysqlDatabase V1–V27 Plan & V1–V27 SHA-256 Checksums Verified', async () => {
         const expectedMigrations: Array<{ order: number; version: string; file: string; tokens: string[] }> = [
           {
             order: 16,
@@ -10838,6 +10838,16 @@ export async function runAutomatedTestSuite(): Promise<{
               '2026.11.29_v26_wallet_credit_approval_mode',
             ],
           },
+          {
+            order: 27,
+            version: '2026.12.08_v27_remove_wallet_credit_approval_mode',
+            file: 'db/migrations/027_remove_wallet_credit_approval_mode.sql',
+            tokens: [
+              'DELETE FROM system_settings',
+              'WALLET_CREDIT_APPROVAL_MODE',
+              '2026.12.08_v27_remove_wallet_credit_approval_mode',
+            ],
+          },
         ];
 
         const preMigReportPath = path.resolve(process.cwd(), 'db', 'pre_migration_022_report.sql');
@@ -10852,8 +10862,8 @@ export async function runAutomatedTestSuite(): Promise<{
         }
 
         const plan = new MysqlDatabase().getMigrationPlan();
-        if (plan.length !== 26) {
-          throw new Error(`Expected 26 migrations in MysqlDatabase.getMigrationPlan(), got ${plan.length}`);
+        if (plan.length !== 27) {
+          throw new Error(`Expected 27 migrations in MysqlDatabase.getMigrationPlan(), got ${plan.length}`);
         }
 
         const checksumFile = path.resolve(process.cwd(), 'db', 'MIGRATION_CHECKSUMS.sha256');
@@ -10863,8 +10873,8 @@ export async function runAutomatedTestSuite(): Promise<{
           if (!m) throw new Error(`Malformed checksum manifest entry: ${line}`);
           manifestMap.set(m[2].trim(), m[1].toLowerCase());
         }
-        if (manifestMap.size !== 26) {
-          throw new Error(`Expected 26 entries in db/MIGRATION_CHECKSUMS.sha256, got ${manifestMap.size}`);
+        if (manifestMap.size !== 27) {
+          throw new Error(`Expected 27 entries in db/MIGRATION_CHECKSUMS.sha256, got ${manifestMap.size}`);
         }
 
         for (const exp of expectedMigrations) {
@@ -10903,7 +10913,7 @@ export async function runAutomatedTestSuite(): Promise<{
           }
         }
 
-        return 'Verified 26/26 migration files, V16-V26 MariaDB DDL constructs, MysqlDatabase plan parity, and V1-V26 SHA-256 checksums.';
+        return 'Verified 27/27 migration files, V16-V27 MariaDB DDL constructs, MysqlDatabase plan parity, and V1-V27 SHA-256 checksums.';
       });
 
       // =====================================================================

@@ -1149,7 +1149,6 @@ export const api = {
       reconciliationWithdrawalsCount?: number;
       dualApprovalThresholdRwf: number;
       dualApprovalThresholdUsdCents?: number;
-      creditApprovalMode?: 'SINGLE' | 'DUAL';
       minimumWithdrawalUsdCents?: number;
       minimumWithdrawalCdf?: number;
       minimumWithdrawalRwf?: number;
@@ -1264,41 +1263,6 @@ export const api = {
   ): Promise<any> {
     return request(`/api/admin/wallets/adjustments/${encodeURIComponent(requestId)}/decision`, {
       method: 'POST',
-      body: JSON.stringify(data),
-    });
-  },
-
-  async getWalletCreditApprovalMode(): Promise<{
-    settingKey: 'WALLET_CREDIT_APPROVAL_MODE';
-    mode: 'SINGLE' | 'DUAL';
-    defaultMode: 'DUAL';
-    appliesTo: 'MANUAL_CREDIT';
-    dualApprovalThresholdUsdCents: number;
-    reversalRequiresDualApproval: boolean;
-    updatedBy: string | null;
-    updatedAt: string | null;
-  }> {
-    return request('/api/admin/wallets/settings/credit-approval-mode');
-  },
-
-  async updateWalletCreditApprovalMode(data: {
-    mode: 'SINGLE' | 'DUAL';
-    reason?: string;
-  }): Promise<{
-    success: boolean;
-    settingKey: 'WALLET_CREDIT_APPROVAL_MODE';
-    previousMode: 'SINGLE' | 'DUAL';
-    mode: 'SINGLE' | 'DUAL';
-    defaultMode: 'DUAL';
-    appliesTo: 'MANUAL_CREDIT';
-    dualApprovalThresholdUsdCents: number;
-    reversalRequiresDualApproval: boolean;
-    updatedBy: string;
-    updatedAt: string;
-    message: string;
-  }> {
-    return request('/api/admin/wallets/settings/credit-approval-mode', {
-      method: 'PUT',
       body: JSON.stringify(data),
     });
   },

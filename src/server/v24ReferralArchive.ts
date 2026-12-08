@@ -109,6 +109,7 @@ export const V24_FRESH_INSTALL_OPTIONAL_EMPTY_TABLES = [
 
 export const V25_MIGRATION_VERSION = '2026.11.25_v25_wallet_hardening_idempotency_and_reversal_proof';
 export const V26_MIGRATION_VERSION = '2026.11.29_v26_wallet_credit_approval_mode';
+export const V27_MIGRATION_VERSION = '2026.12.08_v27_remove_wallet_credit_approval_mode';
 
 export type V24ArchiveClassification =
   | 'NOT_APPLICABLE_PRE_V4'

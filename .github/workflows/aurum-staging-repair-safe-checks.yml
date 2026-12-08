@@ -49,5 +49,8 @@ jobs:
       - name: Fresh-install V24/V25 migration & recovery tests
         run: npm run test:fresh-install
 
+      - name: Manual credit approval policy tests
+        run: npm run test:credit-approval-mode
+
       - name: Production build
         run: npm run build

@@ -3031,8 +3031,7 @@ export async function initSqliteSchema(targetDb: IDatabaseClient): Promise<void>
       ('DEFAULT_LANGUAGE', 'fr', 'STRING', 'LOCALIZATION', 'Default interface language (French with Lingala and English switchers)'),
       ('PESAPAL_LIVE_USD_VERIFIED', 'false', 'BOOLEAN', 'PAYMENTS', 'Explicit verification flag set true only after live USD Pesapal production transactions and settlements are verified'),
       ('MINIMUM_PAYOUT_USD_CENTS', '1000', 'INT', 'FINANCE', 'Minimum audited USD withdrawal threshold in cents ($10.00 USD)'),
-      ('WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS', '5000', 'INT', 'FINANCE', 'Dual-approval threshold for USD wallet adjustments in cents ($50.00 USD)'),
-      ('WALLET_CREDIT_APPROVAL_MODE', 'DUAL', 'STRING', 'FINANCE', 'Approval mode exclusively for queued manual wallet credits (SINGLE or DUAL)');
+      ('WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS', '5000', 'INT', 'FINANCE', 'Dual-approval threshold for USD wallet adjustments in cents ($50.00 USD)');
   `);
 
   // Idempotent V13 DRC Launch Data Population, Kinshasa Business Directory & Isolated Demo Financial Ledger
@@ -3681,8 +3680,7 @@ export async function initSqliteSchema(targetDb: IDatabaseClient): Promise<void>
       ('DEFAULT_CURRENCY', 'USD', 'STRING', 'FINANCE', 'Sole operational platform currency (USD; stored as integer cents)'),
       ('PESAPAL_LIVE_USD_VERIFIED', 'false', 'BOOLEAN', 'PAYMENTS', 'Explicit verification flag set true only after live USD Pesapal production transactions and settlements are verified'),
       ('MINIMUM_PAYOUT_USD_CENTS', '1000', 'INT', 'FINANCE', 'Minimum audited USD withdrawal threshold in cents ($10.00 USD)'),
-      ('WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS', '5000', 'INT', 'FINANCE', 'Dual-approval threshold for USD wallet adjustments in cents ($50.00 USD)'),
-      ('WALLET_CREDIT_APPROVAL_MODE', 'DUAL', 'STRING', 'FINANCE', 'Approval mode exclusively for queued manual wallet credits (SINGLE or DUAL)');
+      ('WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS', '5000', 'INT', 'FINANCE', 'Dual-approval threshold for USD wallet adjustments in cents ($50.00 USD)');
 
     UPDATE system_settings
     SET setting_value = 'USD'
@@ -4082,5 +4080,8 @@ export async function initSqliteSchema(targetDb: IDatabaseClient): Promise<void>
   await targetDb.exec(`
     CREATE INDEX IF NOT EXISTS idx_wwdr_reversal_status ON wallet_withdrawal_requests(reversal_status, status);
     CREATE INDEX IF NOT EXISTS idx_wwdr_reversal_ext_ref ON wallet_withdrawal_requests(reversal_external_reference);
+
+    -- V27 cleanup: remove obsolete WALLET_CREDIT_APPROVAL_MODE setting while preserving all financial and audit records.
+    DELETE FROM system_settings WHERE setting_key = 'WALLET_CREDIT_APPROVAL_MODE';
   `);
 }
