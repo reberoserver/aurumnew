@@ -9,7 +9,9 @@ function passingReport() {
     targetMigration: V27_TARGET,
     appliedMigrations: Array.from({ length: 27 }, (_, i) => ({
       version: i === 26 ? V27_TARGET : `migration-${String(i + 1).padStart(3, '0')}`,
-      checksumMatch: true,
+      ordinal: i + 1,
+      checksum: String(i + 1).toString(16).padStart(64, '0'),
+      manifestChecksum: String(i + 1).toString(16).padStart(64, '0'),
     })),
     v24Archive: { status: 'VERIFIED', digestVerified: true },
     settings: {
@@ -57,7 +59,7 @@ test('V27 gate rejects missing migrations, duplicate ordering, and checksum mism
   assert.throws(() => evaluateV27ReleaseGate(short), /exactly 27/i);
 
   const mismatch = passingReport();
-  mismatch.appliedMigrations[8].checksumMatch = false;
+  mismatch.appliedMigrations[8].checksum = 'f'.repeat(64);
   assert.throws(() => evaluateV27ReleaseGate(mismatch), /checksum mismatches/i);
 
   const duplicate = passingReport();
