@@ -121,7 +121,7 @@ export function generateTxReference(prefix = 'WTX'): string {
   return `${prefix}-${stamp}-${rand}`;
 }
 
-const ALLOWED_PAYOUT_CHANNELS = new Set([
+export const ALLOWED_PAYOUT_CHANNELS = new Set([
   'MANUAL_TREASURY_USD',
   'USD_BANK_TRANSFER_MANUAL',
   'USD_MOBILE_MONEY_MANUAL',

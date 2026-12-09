@@ -35,7 +35,8 @@
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "hash-wasm": "^4.13.0",
-    "mysql2": "^3.24.6"
+    "mysql2": "^3.24.6",
+    "sql.js": "^1.17.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -50,7 +51,6 @@
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "sql.js": "^1.17.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",

@@ -13,6 +13,7 @@
 import mysql, { Pool, PoolConnection } from 'mysql2/promise';
 import { argon2id, argon2Verify } from 'hash-wasm';
 import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -433,12 +434,29 @@ let cachedSqlJsStaticPromise: Promise<any> | null = null;
 async function getSqlJsStatic(): Promise<any> {
   if (!cachedSqlJsStaticPromise) {
     const modName = 'sql.' + 'js';
-    cachedSqlJsStaticPromise = import(/* @vite-ignore */ modName).then(async (mod: any) => {
+    const wasmSubpath = `${modName}/dist/sql-wasm.wasm`;
+    cachedSqlJsStaticPromise = (async () => {
+      const nodeRequire = createRequire(
+        typeof __filename !== 'undefined' ? __filename : path.resolve(process.cwd(), 'package.json')
+      );
+      let mod: any = null;
+      let wasmDir: string | null = null;
+      try {
+        mod = nodeRequire(modName);
+        wasmDir = path.dirname(nodeRequire.resolve(wasmSubpath));
+      } catch {
+        mod = await import(/* @vite-ignore */ modName);
+      }
+      if (!wasmDir) {
+        wasmDir = path.dirname(path.resolve(process.cwd(), 'node_modules', 'sql.js', 'dist', 'sql-wasm.wasm'));
+      }
       const initSqlJs = mod?.default || mod;
-      const wasmDir = path.dirname(path.resolve(process.cwd(), 'node_modules', 'sql.js', 'dist', 'sql-wasm.wasm'));
       return initSqlJs({
-        locateFile: (file: string) => path.join(wasmDir, file),
+        locateFile: (file: string) => path.join(wasmDir!, file),
       });
+    })().catch((err) => {
+      cachedSqlJsStaticPromise = null;
+      throw err;
     });
   }
   return cachedSqlJsStaticPromise;
@@ -593,7 +611,7 @@ export async function openSqliteSyncOrWasm(
     return await createSqlJsSyncHandle(dbPath);
   } catch (err: any) {
     throw new Error(
-      `Embedded SQLite could not initialize via node:sqlite or sql.js WASM fallback. Configure DATABASE_DRIVER=mysql or ensure sql.js devDependency is installed. (${err?.message || err})`
+      `Embedded SQLite could not initialize via node:sqlite or sql.js WASM fallback. Configure DATABASE_DRIVER=mysql or ensure sql.js dependency is installed. (${err?.message || err})`
     );
   }
 }

@@ -860,9 +860,10 @@ export async function runAutomatedTestSuite(): Promise<{
       if (/DROP\s+TABLE|TRUNCATE\s+TABLE/i.test(content)) {
         throw new Error('Destructive DDL detected in Phase 2 migration');
       }
-      const mysqlTs = fs.readFileSync(path.resolve(process.cwd(), 'src', 'server', 'dbMysql.ts'), 'utf-8');
-      if (!mysqlTs.includes('2026.03.22_v3_phase2_client_tasks')) {
-        throw new Error('Phase 2 migration not registered in dbMysql.ts');
+      const plan = new MysqlDatabase().getMigrationPlan();
+      const v3Step = plan.find((step) => step.version === '2026.03.22_v3_phase2_client_tasks');
+      if (!v3Step) {
+        throw new Error('Phase 2 migration 2026.03.22_v3_phase2_client_tasks not registered in MysqlDatabase.getMigrationPlan()');
       }
     });
 
@@ -1274,10 +1275,13 @@ export async function runAutomatedTestSuite(): Promise<{
 
       const testApp = createIsolatedTestExpressApp(apiRouter, express);
       httpServer = http.createServer(testApp);
+      httpServer.keepAliveTimeout = 60_000;
+      httpServer.headersTimeout = 65_000;
       await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
       const port = (httpServer.address() as { port: number }).port;
       const baseUrl = `http://127.0.0.1:${port}/api`;
 
+      const testRunIpOctet = ((Date.now() + Math.floor(Math.random() * 1000)) % 200) + 20;
       let fwdIpCounter = 10;
       async function apiCall(
         method: string,
@@ -1295,7 +1299,11 @@ export async function runAutomatedTestSuite(): Promise<{
         }
         if (options?.uniqueIp) {
           fwdIpCounter += 1;
-          headers['X-Forwarded-For'] = `10.222.0.${fwdIpCounter}`;
+          const thirdOctet = Math.floor(fwdIpCounter / 250) + 1;
+          const fourthOctet = (fwdIpCounter % 250) + 1;
+          headers['X-Forwarded-For'] = `10.${testRunIpOctet}.${thirdOctet}.${fourthOctet}`;
+        } else if (!headers['X-Forwarded-For'] && !headers['x-forwarded-for']) {
+          headers['X-Forwarded-For'] = `10.${testRunIpOctet}.0.1`;
         }
         const resp = await fetch(`${baseUrl}${route}`, {
           method,
@@ -6284,12 +6292,17 @@ export async function runAutomatedTestSuite(): Promise<{
           throw new Error("Migration 009 must preserve nullable default (NULL DEFAULT 'OPEN')");
         }
 
-        const dbMysqlSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'server', 'dbMysql.ts'), 'utf-8');
-        const idx008 = dbMysqlSrc.indexOf('008_wallet_withdrawal_settlement_control.sql');
-        const idx009 = dbMysqlSrc.indexOf('009_fraud_status_compatibility.sql');
-        const idxVer = dbMysqlSrc.indexOf('2026.05.20_v9_fraud_status_compatibility');
-        if (idx008 < 0 || idx009 < 0 || idxVer < 0 || idx009 <= idx008) {
-          throw new Error('Migration 009 is not registered strictly after 008 in dbMysql.ts migrationPlan');
+        const plan = new MysqlDatabase().getMigrationPlan();
+        const idx008 = plan.findIndex(
+          (step) => step.relativeParts.join('/') === 'db/migrations/008_wallet_withdrawal_settlement_control.sql'
+        );
+        const idx009 = plan.findIndex(
+          (step) =>
+            step.relativeParts.join('/') === 'db/migrations/009_fraud_status_compatibility.sql' &&
+            step.version === '2026.05.20_v9_fraud_status_compatibility'
+        );
+        if (idx008 < 0 || idx009 < 0 || idx009 <= idx008) {
+          throw new Error('Migration 009 is not registered strictly after 008 in MysqlDatabase.getMigrationPlan()');
         }
       });
 
@@ -7606,14 +7619,19 @@ export async function runAutomatedTestSuite(): Promise<{
 
       // TEST-103: Issue 1 Regression — Zero Reserved `dec` SQL Aliases & Admin Overview Client Queries
       await test('TEST-103', 'PURCHASE_REFERRAL_10PCT', 'Issue 1 Regression: Zero MariaDB Reserved `dec` Aliases & Admin Overview Client Queries', async () => {
-        const refSvcPath = path.resolve(process.cwd(), 'src', 'server', 'referralService.ts');
-        const refSvcCode = fs.readFileSync(refSvcPath, 'utf8');
-        if (/external_clients\s+dec\b/i.test(refSvcCode) || /\bdec\.[a-z_]+/i.test(refSvcCode)) {
-          throw new Error('Detected forbidden MariaDB reserved alias `dec` in src/server/referralService.ts');
+        const { listReversalPendingCommissionCases, createReferralRouter } = await import('./referralService.ts');
+        const refRuntimeCode = `${listReversalPendingCommissionCases.toString()}\n${createReferralRouter.toString()}`;
+        if (/external_clients\s+dec\b/i.test(refRuntimeCode) || /\bdec\.[a-z_]+/i.test(refRuntimeCode)) {
+          throw new Error('Detected forbidden MariaDB reserved alias `dec` in referralService runtime queries');
         }
-        const refClientMatches = refSvcCode.match(/LEFT JOIN external_clients ref_client ON r\.referred_client_id = ref_client\.id/g) || [];
+        const refClientMatches = refRuntimeCode.match(/LEFT JOIN external_clients ref_client ON r\.referred_client_id = ref_client\.id/g) || [];
         if (refClientMatches.length < 3) {
-          throw new Error(`Expected >= 3 safe 'ref_client' LEFT JOINs in referralService.ts (listReversalPending + referrals + purchaseCommissions), found ${refClientMatches.length}`);
+          throw new Error(`Expected >= 3 safe 'ref_client' LEFT JOINs in referralService runtime queries (listReversalPending + referrals + purchaseCommissions), found ${refClientMatches.length}`);
+        }
+        // Also exercise listReversalPendingCommissionCases directly against isolated SQLite DB
+        const revPendingProbe = await listReversalPendingCommissionCases(testDb);
+        if (!Array.isArray(revPendingProbe.cases)) {
+          throw new Error('listReversalPendingCommissionCases did not return cases array');
         }
 
         // Verify a referred external client purchase commission populates referred_business_name via ref_client
@@ -9475,11 +9493,11 @@ export async function runAutomatedTestSuite(): Promise<{
             throw new Error(`Migration 011 missing required MariaDB 11.4 construct: ${token}`);
           }
         }
-        const svcPath = path.resolve(process.cwd(), 'src', 'server', 'companyFundingService.ts');
-        const svcSrc = fs.readFileSync(svcPath, 'utf8');
+        const { createCompanyFundingRouter } = await import('./companyFundingService.ts');
+        const svcRuntimeSrc = createCompanyFundingRouter.toString();
         for (const wfState of ['PENDING_VERIFICATION', 'PENDING_APPROVAL']) {
-          if (!svcSrc.includes(wfState)) {
-            throw new Error(`companyFundingService.ts missing workflow state: ${wfState}`);
+          if (!svcRuntimeSrc.includes(wfState)) {
+            throw new Error(`companyFundingService router missing workflow state: ${wfState}`);
           }
         }
         if (/DROP\s+TABLE|TRUNCATE\s+TABLE/i.test(sql011)) {
@@ -9939,10 +9957,10 @@ export async function runAutomatedTestSuite(): Promise<{
           throw new Error(`Expected MANUAL_TREASURY_USD & LEGACY_HISTORICAL_CDF_RWF statuses, got ${JSON.stringify(auditList)}`);
         }
 
-        const walletSvcSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'server', 'walletService.ts'), 'utf8');
+        const { ALLOWED_PAYOUT_CHANNELS } = await import('./walletService.ts');
         for (const ch of ['MPESA_CD_MANUAL', 'ORANGE_MONEY_CD_MANUAL', 'AIRTEL_MONEY_CD_MANUAL', 'BANK_TRANSFER_CD_MANUAL']) {
-          if (!walletSvcSrc.includes(ch)) {
-            throw new Error(`walletService.ts missing manual DRC payout channel: ${ch}`);
+          if (!ALLOWED_PAYOUT_CHANNELS.has(ch)) {
+            throw new Error(`walletService ALLOWED_PAYOUT_CHANNELS missing manual DRC payout channel: ${ch}`);
           }
         }
       });
@@ -10544,10 +10562,26 @@ export async function runAutomatedTestSuite(): Promise<{
       // TEST-158: Credential Hygiene & No Shared Legacy Demo Secrets
       await test('TEST-158', 'CREDENTIAL_HYGIENE', 'No Shared Hardcoded Demo Passwords Present in Environment/Docs & Password Change Complexity Enforced', async () => {
         const legacySecret = ['Aurum', 'DemoKin', '2026!'].join('');
-        for (const fileRel of ['.env.example', 'src/server/seed.ts']) {
-          const content = fs.readFileSync(path.resolve(process.cwd(), fileRel), 'utf8');
-          if (content.includes(legacySecret)) {
-            throw new Error(`Retired shared demo password found in ${fileRel}`);
+        const envExamplePath = path.resolve(process.cwd(), '.env.example');
+        if (!fs.existsSync(envExamplePath)) {
+          throw new Error('Missing .env.example for credential hygiene verification');
+        }
+        const envExampleContent = fs.readFileSync(envExamplePath, 'utf8');
+        if (envExampleContent.includes(legacySecret)) {
+          throw new Error('Retired shared demo password found in .env.example');
+        }
+        if (seedInitialData.toString().includes(legacySecret)) {
+          throw new Error('Retired shared demo password found in seedInitialData runtime implementation');
+        }
+        const seededUsers = await testDb.queryAll<any>(
+          'SELECT email, password_hash FROM users WHERE password_hash IS NOT NULL ORDER BY created_at ASC LIMIT 10'
+        );
+        for (const u of seededUsers) {
+          if (u.password_hash) {
+            const matchesLegacy = await verifyPassword(legacySecret, String(u.password_hash));
+            if (matchesLegacy.valid) {
+              throw new Error(`Account ${u.email} accepted retired legacy demo password`);
+            }
           }
         }
         const weakChange = await apiCall('POST', '/auth/change-password', {
@@ -11510,12 +11544,30 @@ export async function runAutomatedTestSuite(): Promise<{
 
       // MT-09: Pesapal frontend return verification status parity ('SUCCESSFUL', never 'ACTIVE')
       await test('MT-09', 'PESAPAL_UI_PARITY', 'Pesapal Return Verification Checks Authoritative paymentRecordStatus === SUCCESSFUL', async () => {
-        const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'App.tsx'), 'utf8');
-        if (appSrc.includes("verifyRes.paymentRecordStatus === 'ACTIVE'")) {
-          throw new Error("src/App.tsx still contains stale check verifyRes.paymentRecordStatus === 'ACTIVE'");
-        }
-        if (!appSrc.includes("verifyRes.paymentRecordStatus === 'SUCCESSFUL'")) {
-          throw new Error("src/App.tsx missing authoritative check verifyRes.paymentRecordStatus === 'SUCCESSFUL'");
+        const appSrcPath = path.resolve(process.cwd(), 'src', 'App.tsx');
+        const distAssetsDir = path.resolve(process.cwd(), 'dist', 'assets');
+        if (fs.existsSync(appSrcPath)) {
+          const appSrc = fs.readFileSync(appSrcPath, 'utf8');
+          if (appSrc.includes("verifyRes.paymentRecordStatus === 'ACTIVE'")) {
+            throw new Error("src/App.tsx still contains stale check verifyRes.paymentRecordStatus === 'ACTIVE'");
+          }
+          if (!appSrc.includes("verifyRes.paymentRecordStatus === 'SUCCESSFUL'")) {
+            throw new Error("src/App.tsx missing authoritative check verifyRes.paymentRecordStatus === 'SUCCESSFUL'");
+          }
+        } else if (fs.existsSync(distAssetsDir)) {
+          const jsFiles = fs.readdirSync(distAssetsDir).filter((f) => f.endsWith('.js'));
+          if (jsFiles.length === 0) {
+            throw new Error('MT-09 failed: dist/assets contains no compiled JS bundles');
+          }
+          const combinedDistJs = jsFiles.map((f) => fs.readFileSync(path.join(distAssetsDir, f), 'utf8')).join('\n');
+          if (/paymentRecordStatus\s*===\s*['"`]ACTIVE['"`]/.test(combinedDistJs)) {
+            throw new Error("Compiled dist/assets bundle still contains stale check paymentRecordStatus === 'ACTIVE'");
+          }
+          if (!/paymentRecordStatus\s*===\s*['"`]SUCCESSFUL['"`]/.test(combinedDistJs)) {
+            throw new Error("Compiled dist/assets bundle missing authoritative check paymentRecordStatus === 'SUCCESSFUL'");
+          }
+        } else {
+          throw new Error('MT-09 failed: neither src/App.tsx nor compiled dist/assets bundle is present on disk');
         }
 
         await withTempFeatureFlags({ PESAPAL_ENABLED: 'true' }, async () => {
@@ -12694,12 +12746,13 @@ export async function runAutomatedTestSuite(): Promise<{
         }
 
         const compDir = path.resolve(process.cwd(), 'src', 'components');
-        const scanFiles = (dir: string): string[] => {
+        const distAssetsDir = path.resolve(process.cwd(), 'dist', 'assets');
+        const scanFiles = (dir: string, exts: string[]): string[] => {
           const out: string[] = [];
           for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
             const p = path.join(dir, entry.name);
-            if (entry.isDirectory()) out.push(...scanFiles(p));
-            else if (entry.name.endsWith('.tsx') || entry.name.endsWith('.ts')) out.push(p);
+            if (entry.isDirectory()) out.push(...scanFiles(p, exts));
+            else if (exts.some((ext) => entry.name.endsWith(ext))) out.push(p);
           }
           return out;
         };
@@ -12713,13 +12766,30 @@ export async function runAutomatedTestSuite(): Promise<{
           ['demo', 'SwitcherEnabled'].join(''),
           ['demo', 'MarketplaceEnabled'].join(''),
         ];
-        for (const file of scanFiles(compDir)) {
-          const src = fs.readFileSync(file, 'utf8');
-          for (const sym of forbiddenUiSymbols) {
-            if (src.includes(sym)) {
-              throw new Error(`USD-14 active component ${path.relative(process.cwd(), file)} contains forbidden demo symbol '${sym}'`);
+        if (fs.existsSync(compDir)) {
+          for (const file of scanFiles(compDir, ['.tsx', '.ts'])) {
+            const src = fs.readFileSync(file, 'utf8');
+            for (const sym of forbiddenUiSymbols) {
+              if (src.includes(sym)) {
+                throw new Error(`USD-14 active component ${path.relative(process.cwd(), file)} contains forbidden demo symbol '${sym}'`);
+              }
             }
           }
+        } else if (fs.existsSync(distAssetsDir)) {
+          const jsFiles = scanFiles(distAssetsDir, ['.js']);
+          if (jsFiles.length === 0) {
+            throw new Error('USD-14 failed: dist/assets contains no compiled JS bundles');
+          }
+          for (const file of jsFiles) {
+            const compiled = fs.readFileSync(file, 'utf8');
+            for (const sym of forbiddenUiSymbols) {
+              if (compiled.includes(sym)) {
+                throw new Error(`USD-14 compiled bundle ${path.relative(process.cwd(), file)} contains forbidden demo symbol '${sym}'`);
+              }
+            }
+          }
+        } else {
+          throw new Error('USD-14 failed: neither src/components nor compiled dist/assets bundle is present on disk');
         }
       });
 
@@ -16922,19 +16992,50 @@ export async function runAutomatedTestSuite(): Promise<{
         }
       });
 
-      await test('TD-06', 'TEMPORARY_DISABLEMENT', 'Frontend Components Gate Google Login & Pesapal Controls Default-Off', async () => {
-        const authModalSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'components', 'AuthModal.tsx'), 'utf8');
-        const memberDashSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'components', 'MemberDashboard.tsx'), 'utf8');
-        const clientDashSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'components', 'ClientDashboard.tsx'), 'utf8');
+      await test('TD-06', 'TEMPORARY_DISABLEMENT', 'Frontend Components & Feature Flags Gate Google Login & Pesapal Controls Default-Off', async () => {
+        const featRes = await apiCall('GET', '/system/features');
         if (
-          !authModalSrc.includes('googleAuthEnabled = false') ||
-          !authModalSrc.includes('{googleAuthEnabled && (') ||
-          !memberDashSrc.includes('pesapalEnabled = false') ||
-          !memberDashSrc.includes('{pesapalEnabled ? (') ||
-          !clientDashSrc.includes('pesapalEnabled = false') ||
-          !clientDashSrc.includes('!pesapalEnabled ? (')
+          featRes.status !== 200 ||
+          featRes.data?.googleAuthEnabled !== false ||
+          featRes.data?.pesapalEnabled !== false ||
+          featRes.data?.subscriptionPaymentMode !== 'WALLET'
         ) {
-          throw new Error('Frontend UI components do not cleanly gate Google Login or Pesapal UI controls default-off.');
+          throw new Error(`TD-06 runtime /system/features did not default-gate Google/Pesapal: ${JSON.stringify(featRes.data)}`);
+        }
+        const compDir = path.resolve(process.cwd(), 'src', 'components');
+        const distAssetsDir = path.resolve(process.cwd(), 'dist', 'assets');
+        if (fs.existsSync(compDir)) {
+          const authModalSrc = fs.readFileSync(path.join(compDir, 'AuthModal.tsx'), 'utf8');
+          const memberDashSrc = fs.readFileSync(path.join(compDir, 'MemberDashboard.tsx'), 'utf8');
+          const clientDashSrc = fs.readFileSync(path.join(compDir, 'ClientDashboard.tsx'), 'utf8');
+          if (
+            !authModalSrc.includes('googleAuthEnabled = false') ||
+            !authModalSrc.includes('{googleAuthEnabled && (') ||
+            !memberDashSrc.includes('pesapalEnabled = false') ||
+            !memberDashSrc.includes('{pesapalEnabled ? (') ||
+            !clientDashSrc.includes('pesapalEnabled = false') ||
+            !clientDashSrc.includes('!pesapalEnabled ? (')
+          ) {
+            throw new Error('Frontend UI components do not cleanly gate Google Login or Pesapal UI controls default-off.');
+          }
+        } else if (fs.existsSync(distAssetsDir)) {
+          const jsFiles = fs.readdirSync(distAssetsDir).filter((f) => f.endsWith('.js'));
+          if (jsFiles.length === 0) {
+            throw new Error('TD-06 failed: dist/assets contains no compiled JS bundles');
+          }
+          const combinedDistJs = jsFiles.map((f) => fs.readFileSync(path.join(distAssetsDir, f), 'utf8')).join('\n');
+          for (const requiredGuardKey of [
+            'auth.googleUnavailable',
+            'member.plans.pesapalUnavailableTitle',
+            'member.plans.pesapalUnavailableDesc',
+            'client.deposit.unavailableDesc',
+          ]) {
+            if (!combinedDistJs.includes(requiredGuardKey)) {
+              throw new Error(`TD-06 compiled dist/assets bundle missing disabled-state UI guard key: ${requiredGuardKey}`);
+            }
+          }
+        } else {
+          throw new Error('TD-06 failed: neither src/components nor compiled dist/assets bundle is present on disk');
         }
       });
     } finally {

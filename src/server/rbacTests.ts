@@ -575,6 +575,7 @@ export async function runRbacComprehensiveTests(harness: RbacTestHarness): Promi
     // Same admin attempting self-approval of adjustment request MUST get 403
     const selfAdjApprove = await apiCall('POST', `/admin/wallets/adjustments/${adjId}/decision`, {
       token: adminToken,
+      uniqueIp: true,
       body: { decision: 'APPROVE', notes: 'Self-approval attempt' },
     });
     if (selfAdjApprove.status !== 403) {
@@ -584,6 +585,7 @@ export async function runRbacComprehensiveTests(harness: RbacTestHarness): Promi
     // Finance Admin (non-Super Admin) attempting MANUAL_CREDIT approval MUST get 403 SUPER_ADMIN_REQUIRED
     const finAdminAdjDeny = await apiCall('POST', `/admin/wallets/adjustments/${adjId}/decision`, {
       token: financeAdmin2.token,
+      uniqueIp: true,
       body: { decision: 'APPROVE', notes: 'Finance Admin credit approval attempt' },
     });
     if (finAdminAdjDeny.status !== 403 || finAdminAdjDeny.data?.code !== 'SUPER_ADMIN_REQUIRED') {
@@ -595,6 +597,7 @@ export async function runRbacComprehensiveTests(harness: RbacTestHarness): Promi
     // Independent active Super Admin approves successfully
     const peerAdjApprove = await apiCall('POST', `/admin/wallets/adjustments/${adjId}/decision`, {
       token: superAdmin2.token,
+      uniqueIp: true,
       body: { decision: 'APPROVE', notes: 'Verified by independent active Super Admin' },
     });
     if (peerAdjApprove.status !== 200) {
