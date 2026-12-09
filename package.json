@@ -22,6 +22,7 @@
     "test:staging-compat": "AURUM_ENV=test NODE_ENV=test DATABASE_DRIVER=sqlite tsx --test src/server/stagingCompatibility.test.ts",
     "test:fresh-install": "AURUM_ENV=test NODE_ENV=test DATABASE_DRIVER=sqlite tsx --test src/server/freshInstallMigration.test.ts",
     "test:credit-approval-mode": "AURUM_ENV=test NODE_ENV=test DATABASE_DRIVER=sqlite tsx --test src/server/walletCreditApprovalMode.test.ts",
+    "test:express-interop": "AURUM_ENV=test NODE_ENV=test DATABASE_DRIVER=sqlite tsx --test src/server/testRunnerExpressInterop.test.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-server server.js",
     "lint": "tsc --noEmit",

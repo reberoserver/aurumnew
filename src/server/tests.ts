@@ -41,6 +41,8 @@ import { invalidateUserPermissionsCache } from './rbacService.ts';
 import { seedInitialData } from './seed.ts';
 import { verifyMariadb025Hardening } from './mariadb025Verifier.ts';
 import { MariaDbDisposableConfigError } from './mariadbTestPolicy.ts';
+import express from 'express';
+import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -57,6 +59,82 @@ export interface TestResult {
   durationMs: number;
   details: string;
   error?: string;
+}
+
+export class TestNotExecutedError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = 'TestNotExecutedError';
+  }
+}
+
+export function resolveExpressFactory(expressModule: unknown = express): typeof express {
+  let candidate: any = expressModule;
+  for (let depth = 0; depth < 3 && candidate && typeof candidate !== 'function'; depth++) {
+    candidate = candidate.default;
+  }
+  if (typeof candidate !== 'function') {
+    throw new TypeError(
+      `Express module did not resolve to a callable application factory (received ${typeof expressModule})`
+    );
+  }
+  return candidate as typeof express;
+}
+
+export function createIsolatedTestExpressApp(
+  router: express.Router,
+  expressModule: unknown = express
+): express.Express {
+  const createExpressApp = resolveExpressFactory(expressModule);
+  const app = createExpressApp();
+  app.use('/api', router);
+  return app;
+}
+
+export async function executeIsolatedTestCase(
+  id: string,
+  category: string,
+  name: string,
+  fn: () => string | void | Promise<string | void>
+): Promise<TestResult> {
+  const start = Date.now();
+  try {
+    const customDetails = await fn();
+    return {
+      id,
+      category,
+      name,
+      passed: true,
+      status: 'PASSED',
+      durationMs: Date.now() - start,
+      details:
+        typeof customDetails === 'string' && customDetails.trim()
+          ? customDetails.trim()
+          : 'Assertion passed successfully in isolated test database.',
+    };
+  } catch (err: any) {
+    if (err instanceof TestNotExecutedError) {
+      return {
+        id,
+        category,
+        name,
+        passed: false,
+        status: 'NOT_EXECUTED',
+        durationMs: Date.now() - start,
+        details: err.message,
+      };
+    }
+    return {
+      id,
+      category,
+      name,
+      passed: false,
+      status: 'FAILED',
+      durationMs: Date.now() - start,
+      details: err?.message || String(err),
+      error: err?.stack,
+    };
+  }
 }
 
 export async function runAutomatedTestSuite(): Promise<{
@@ -104,58 +182,14 @@ export async function runAutomatedTestSuite(): Promise<{
     }
   }
 
-  class TestNotExecutedError extends Error {
-    constructor(reason: string) {
-      super(reason);
-      this.name = 'TestNotExecutedError';
-    }
-  }
-
   async function test(
     id: string,
     category: string,
     name: string,
     fn: () => string | void | Promise<string | void>
   ) {
-    const start = Date.now();
-    try {
-      const customDetails = await fn();
-      results.push({
-        id,
-        category,
-        name,
-        passed: true,
-        status: 'PASSED',
-        durationMs: Date.now() - start,
-        details:
-          typeof customDetails === 'string' && customDetails.trim()
-            ? customDetails.trim()
-            : 'Assertion passed successfully in isolated test database.',
-      });
-    } catch (err: any) {
-      if (err instanceof TestNotExecutedError) {
-        results.push({
-          id,
-          category,
-          name,
-          passed: false,
-          status: 'NOT_EXECUTED',
-          durationMs: Date.now() - start,
-          details: err.message,
-        });
-        return;
-      }
-      results.push({
-        id,
-        category,
-        name,
-        passed: false,
-        status: 'FAILED',
-        durationMs: Date.now() - start,
-        details: err.message || String(err),
-        error: err.stack,
-      });
-    }
+    const result = await executeIsolatedTestCase(id, category, name, fn);
+    results.push(result);
   }
 
   try {
@@ -1236,13 +1270,10 @@ export async function runAutomatedTestSuite(): Promise<{
     setDatabaseClient(testDb);
     let httpServer: any = null;
     try {
-      const httpMod = await import('node:http');
-      const expressMod = await import('express');
       const { apiRouter } = await import('./routes.ts');
 
-      const testApp = expressMod.default();
-      testApp.use('/api', apiRouter);
-      httpServer = httpMod.createServer(testApp);
+      const testApp = createIsolatedTestExpressApp(apiRouter, express);
+      httpServer = http.createServer(testApp);
       await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
       const port = (httpServer.address() as { port: number }).port;
       const baseUrl = `http://127.0.0.1:${port}/api`;
@@ -16909,6 +16940,7 @@ export async function runAutomatedTestSuite(): Promise<{
     } finally {
       setDatabaseClient(prevDbHttp);
       if (httpServer) {
+        httpServer.closeAllConnections?.();
         await new Promise<void>((resolve) => httpServer.close(() => resolve()));
       }
     }

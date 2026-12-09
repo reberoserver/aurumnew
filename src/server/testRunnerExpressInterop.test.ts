@@ -1,0 +1,182 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import express from 'express';
+import esbuild from 'esbuild';
+import {
+  db,
+  getDatabaseClient,
+  initSqliteDevDatabase,
+  setDatabaseClient,
+} from './db.ts';
+import { initializeRuntimeConfig } from './runtimeConfig.ts';
+import {
+  createIsolatedTestExpressApp,
+  executeIsolatedTestCase,
+  resolveExpressFactory,
+  runAutomatedTestSuite,
+  TestNotExecutedError,
+} from './tests.ts';
+import { apiRouter } from './routes.ts';
+
+test('AURUM Automated Test Runner — Express Module Interop & Reporting Regression Suite', async (t) => {
+  const prevAurumEnv = process.env.AURUM_ENV;
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevDriver = process.env.DATABASE_DRIVER;
+
+  process.env.AURUM_ENV = 'test';
+  process.env.NODE_ENV = 'test';
+  process.env.DATABASE_DRIVER = 'sqlite';
+  initializeRuntimeConfig(process.env);
+
+  const prevDb = getDatabaseClient();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aurum-interop-test-'));
+  const tempDbPath = path.join(tempDir, 'isolated_runner.db');
+  await initSqliteDevDatabase(tempDbPath);
+
+  t.after(async () => {
+    try {
+      await db.close();
+    } catch {
+      // ignore
+    }
+    setDatabaseClient(prevDb);
+    fs.rmSync(tempDir, { recursive: true, force: true });
+
+    if (prevAurumEnv === undefined) delete process.env.AURUM_ENV;
+    else process.env.AURUM_ENV = prevAurumEnv;
+
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+
+    if (prevDriver === undefined) delete process.env.DATABASE_DRIVER;
+    else process.env.DATABASE_DRIVER = prevDriver;
+  });
+
+  await t.test('1. Express resolves to a callable application factory across direct, default, and CJS-wrapped shapes', () => {
+    const factory = resolveExpressFactory(express);
+    assert.equal(typeof factory, 'function', 'Static import express must resolve to a callable function');
+    const app = factory();
+    assert.equal(typeof app, 'function', 'Express factory must return a callable app instance');
+    assert.equal(typeof app.use, 'function', 'Express app instance must expose .use()');
+
+    // Verify interop resolution for ESM/CJS wrapper shapes
+    const fromSingleDefault = resolveExpressFactory({ default: express });
+    assert.equal(fromSingleDefault, factory);
+
+    const fromDoubleDefault = resolveExpressFactory({ default: { default: express } });
+    assert.equal(fromDoubleDefault, factory);
+
+    assert.throws(
+      () => resolveExpressFactory({}),
+      /Express module did not resolve to a callable application factory/
+    );
+    assert.throws(
+      () => resolveExpressFactory({ default: { notAFunction: true } }),
+      /Express module did not resolve to a callable application factory/
+    );
+  });
+
+  await t.test('2. Source and compiled CommonJS server bundle eliminate dynamic import("express") / expressMod.default()', () => {
+    const testsSource = fs.readFileSync(path.resolve(process.cwd(), 'src', 'server', 'tests.ts'), 'utf8');
+    assert.match(testsSource, /^import express from 'express';/m);
+    assert.ok(!testsSource.includes("import('express')"), 'tests.ts must not use dynamic import("express")');
+    assert.ok(!testsSource.includes('expressMod.default'), 'tests.ts must not call expressMod.default()');
+
+    // Compile server.ts with the exact production esbuild CJS settings used by build:server
+    const built = esbuild.buildSync({
+      entryPoints: [path.resolve(process.cwd(), 'server.ts')],
+      bundle: true,
+      platform: 'node',
+      target: 'node20',
+      format: 'cjs',
+      packages: 'external',
+      write: false,
+    });
+    const compiledCjs = built.outputFiles[0].text;
+    assert.ok(!compiledCjs.includes('await import("express")'), 'CJS bundle must not emit dynamic import("express")');
+    assert.ok(!compiledCjs.includes('expressMod.default'), 'CJS bundle must not emit expressMod.default()');
+    assert.ok(compiledCjs.includes('require("express")'), 'CJS bundle must load express via CommonJS require');
+  });
+
+  await t.test('3. Automated Test Runner initializes its Express test app and mounts /api routes cleanly', async () => {
+    const testApp = createIsolatedTestExpressApp(apiRouter, express);
+    const server = http.createServer(testApp);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const addr = server.address() as { port: number };
+      const resp = await fetch(`http://127.0.0.1:${addr.port}/api/system/features`);
+      assert.equal(resp.status, 200);
+      const body = await resp.json();
+      assert.equal(body.currency, 'USD');
+      assert.equal(body.database.engine, 'sqlite');
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  await t.test('4. Failure reporting accurately captures thrown errors and NOT_EXECUTED markers rather than hiding them', async () => {
+    const failedResult = await executeIsolatedTestCase(
+      'REG-FAIL-01',
+      'REGRESSION',
+      'Simulated Express Resolution Failure',
+      async () => {
+        throw new TypeError('expressMod.default is not a function');
+      }
+    );
+    assert.equal(failedResult.passed, false);
+    assert.equal(failedResult.status, 'FAILED');
+    assert.match(failedResult.details, /expressMod\.default is not a function/);
+    assert.ok(failedResult.error && failedResult.error.includes('TypeError'), 'Failure stack must be preserved');
+
+    const notExecutedResult = await executeIsolatedTestCase(
+      'REG-SKIP-01',
+      'REGRESSION',
+      'Simulated Unconfigured External Dependency',
+      async () => {
+        throw new TestNotExecutedError('Live MariaDB host not configured');
+      }
+    );
+    assert.equal(notExecutedResult.passed, false);
+    assert.equal(notExecutedResult.status, 'NOT_EXECUTED');
+    assert.match(notExecutedResult.details, /Live MariaDB host not configured/);
+  });
+
+  await t.test('5. Complete Automated Test Suite executes via /api/tests/run and reports individual results accurately', async () => {
+    const testApp = createIsolatedTestExpressApp(apiRouter, express);
+    const server = http.createServer(testApp);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const addr = server.address() as { port: number };
+      const resp = await fetch(`http://127.0.0.1:${addr.port}/api/tests/run`);
+      assert.equal(resp.status, 200, 'Automated Test Runner HTTP endpoint must succeed without 500 interop error');
+      const report = await resp.json();
+
+      assert.equal(report.isolationVerified, true);
+      assert.ok(report.total > 250, `Expected full suite (>250 tests), got ${report.total}`);
+      assert.equal(report.failed, 0, `Expected 0 failed tests, got ${report.failed}`);
+      assert.equal(report.total, report.passed + report.failed + report.notExecuted);
+      assert.equal(report.results.length, report.total);
+
+      // Confirm core covered workflows are present and individually reported
+      const byId = new Map<string, any>(report.results.map((r: any) => [r.id, r]));
+      for (const expectedId of ['TEST-01', 'TEST-04', 'TEST-07', 'TEST-12', 'TEST-13', 'TEST-16', 'TD-05']) {
+        const entry = byId.get(expectedId);
+        assert.ok(entry, `Expected ${expectedId} in individual results`);
+        assert.equal(entry.status, 'PASSED', `Expected ${expectedId} to pass`);
+        assert.equal(entry.passed, true);
+        assert.equal(typeof entry.durationMs, 'number');
+        assert.ok(typeof entry.details === 'string' && entry.details.length > 0);
+      }
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
