@@ -17,6 +17,7 @@ export const KNOWN_PRODUCTION_DATABASES = new Set([
   'aurum_live',
   'aurum',
   'newsycpt_paid',
+  'newsycpt_julius',
 ]);
 
 export const KNOWN_STAGING_DATABASES = new Set([

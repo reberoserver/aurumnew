@@ -83,6 +83,27 @@ export async function runAutomatedTestSuite(): Promise<{
   await initSqliteSchema(testDb);
   const mockPesapal = new PesapalAdapter('TEST');
 
+  async function withTempFeatureFlags<T>(
+    overrides: Partial<Record<'PESAPAL_ENABLED' | 'GOOGLE_OAUTH_ENABLED', string | undefined>>,
+    fn: () => Promise<T>
+  ): Promise<T> {
+    const prev: Record<string, string | undefined> = {};
+    for (const key of Object.keys(overrides)) {
+      prev[key] = process.env[key];
+      const nextVal = overrides[key as keyof typeof overrides];
+      if (nextVal === undefined) delete process.env[key];
+      else process.env[key] = nextVal;
+    }
+    try {
+      return await fn();
+    } finally {
+      for (const key of Object.keys(overrides)) {
+        if (prev[key] === undefined) delete process.env[key];
+        else process.env[key] = prev[key];
+      }
+    }
+  }
+
   class TestNotExecutedError extends Error {
     constructor(reason: string) {
       super(reason);
@@ -231,38 +252,46 @@ export async function runAutomatedTestSuite(): Promise<{
 
     // 7. Pesapal Three-Environment Separation
     await test('TEST-07', 'PAYMENT', 'Pesapal Three-Environment Separation', async () => {
-      const info = mockPesapal.getStatusInfo();
-      if (!['TEST', 'SANDBOX', 'PRODUCTION'].includes(info.environment)) {
-        throw new Error(`Invalid Pesapal environment configuration: ${info.environment}`);
+      const disabledInfo = mockPesapal.getStatusInfo();
+      if (disabledInfo.operationalStatus !== 'TEMPORARILY_UNAVAILABLE' || disabledInfo.enabled !== false) {
+        throw new Error(`Expected Pesapal disabled by default, got: ${JSON.stringify(disabledInfo)}`);
       }
+      await withTempFeatureFlags({ PESAPAL_ENABLED: 'true' }, async () => {
+        const info = mockPesapal.getStatusInfo();
+        if (!['TEST', 'SANDBOX', 'PRODUCTION'].includes(info.environment)) {
+          throw new Error(`Invalid Pesapal environment configuration: ${info.environment}`);
+        }
+      });
     });
 
     // 8. Pesapal Payment Initiation & Authoritative Status Verification (Mocked)
     await test('TEST-08', 'PAYMENT', 'Pesapal Payment Initiation & Status Verification (Mocked)', async () => {
-      const order = await mockPesapal.submitOrder({
-        id: 'test_sub_order_001',
-        currency: 'USD',
-        amount: 1300,
-        description: 'Starter Plan Membership',
-        callbackUrl: 'http://localhost:3000/api/payments/pesapal/callback',
-        billingAddress: {
-          emailAddress: 'member@aurum.cd',
-          phoneNumber: '+243810300300',
-          countryCode: 'CD',
-          firstName: 'Test',
-          lastName: 'Member',
-          city: 'Kinshasa',
-        },
+      await withTempFeatureFlags({ PESAPAL_ENABLED: 'true' }, async () => {
+        const order = await mockPesapal.submitOrder({
+          id: 'test_sub_order_001',
+          currency: 'USD',
+          amount: 1300,
+          description: 'Starter Plan Membership',
+          callbackUrl: 'http://localhost:3000/api/payments/pesapal/callback',
+          billingAddress: {
+            emailAddress: 'member@aurum.cd',
+            phoneNumber: '+243810300300',
+            countryCode: 'CD',
+            firstName: 'Test',
+            lastName: 'Member',
+            city: 'Kinshasa',
+          },
+        });
+
+        if (!order.orderTrackingId) throw new Error('Pesapal initiation failed to return authoritative orderTrackingId');
+        if (order.status !== 'PENDING') throw new Error(`Initiated payment should be PENDING, got: ${order.status}`);
+        if (!order.isSimulated) throw new Error('Development test unexpectedly bypassed mocked Pesapal responses');
+
+        const statusRes = await mockPesapal.getTransactionStatus(order.orderTrackingId);
+        if (!statusRes.orderTrackingId || !statusRes.paymentStatus || statusRes.amount !== 1300) {
+          throw new Error('Mocked Pesapal status check failed');
+        }
       });
-
-      if (!order.orderTrackingId) throw new Error('Pesapal initiation failed to return authoritative orderTrackingId');
-      if (order.status !== 'PENDING') throw new Error(`Initiated payment should be PENDING, got: ${order.status}`);
-      if (!order.isSimulated) throw new Error('Development test unexpectedly bypassed mocked Pesapal responses');
-
-      const statusRes = await mockPesapal.getTransactionStatus(order.orderTrackingId);
-      if (!statusRes.orderTrackingId || !statusRes.paymentStatus || statusRes.amount !== 1300) {
-        throw new Error('Mocked Pesapal status check failed');
-      }
     });
 
     // 9. Webhook Duplicate Callback Protection
@@ -599,39 +628,41 @@ export async function runAutomatedTestSuite(): Promise<{
 
     // 22. Pesapal v3 Order Submission & Callback Status Verification (Mocked)
     await test('TEST-22', 'PAYMENT', 'Pesapal v3 Order Submission & Callback Verification (Mocked)', async () => {
-      const info = mockPesapal.getStatusInfo();
-      if (info.environment !== 'TEST') {
-        throw new Error(`Expected mocked TEST environment in automated suite, got: ${info.environment}`);
-      }
+      await withTempFeatureFlags({ PESAPAL_ENABLED: 'true' }, async () => {
+        const info = mockPesapal.getStatusInfo();
+        if (info.environment !== 'TEST') {
+          throw new Error(`Expected mocked TEST environment in automated suite, got: ${info.environment}`);
+        }
 
-      const order = await mockPesapal.submitOrder({
-        id: 'sub_test_order_pesa',
-        currency: 'USD',
-        amount: 650,
-        description: 'Starter Membership Card Test',
-        callbackUrl: 'http://localhost:3000/api/payments/pesapal/callback',
-        billingAddress: {
-          emailAddress: 'member_test@aurum.cd',
-          phoneNumber: '+243810300300',
-          countryCode: 'CD',
-          firstName: 'Jean-Luc',
-          lastName: 'Kasongo',
-          city: 'Kinshasa',
-        },
+        const order = await mockPesapal.submitOrder({
+          id: 'sub_test_order_pesa',
+          currency: 'USD',
+          amount: 650,
+          description: 'Starter Membership Card Test',
+          callbackUrl: 'http://localhost:3000/api/payments/pesapal/callback',
+          billingAddress: {
+            emailAddress: 'member_test@aurum.cd',
+            phoneNumber: '+243810300300',
+            countryCode: 'CD',
+            firstName: 'Jean-Luc',
+            lastName: 'Kasongo',
+            city: 'Kinshasa',
+          },
+        });
+
+        if (!order.orderTrackingId) throw new Error('Pesapal order missing orderTrackingId');
+        if (!order.redirectUrl) throw new Error('Pesapal order missing redirectUrl');
+        if (order.status !== 'PENDING') throw new Error(`Pesapal order should start PENDING, got: ${order.status}`);
+
+        const status = await mockPesapal.getTransactionStatus(order.orderTrackingId);
+        if (!status.orderTrackingId || !status.paymentStatus || status.merchantReference !== 'sub_test_order_pesa') {
+          throw new Error('Mocked Pesapal transaction status check failed');
+        }
+
+        mockPesapal.verifyAndRegisterWebhook(order.orderTrackingId);
+        const isSecond = mockPesapal.verifyAndRegisterWebhook(order.orderTrackingId);
+        if (isSecond) throw new Error('Pesapal IPN deduplication failed to reject duplicate callback');
       });
-
-      if (!order.orderTrackingId) throw new Error('Pesapal order missing orderTrackingId');
-      if (!order.redirectUrl) throw new Error('Pesapal order missing redirectUrl');
-      if (order.status !== 'PENDING') throw new Error(`Pesapal order should start PENDING, got: ${order.status}`);
-
-      const status = await mockPesapal.getTransactionStatus(order.orderTrackingId);
-      if (!status.orderTrackingId || !status.paymentStatus || status.merchantReference !== 'sub_test_order_pesa') {
-        throw new Error('Mocked Pesapal transaction status check failed');
-      }
-
-      mockPesapal.verifyAndRegisterWebhook(order.orderTrackingId);
-      const isSecond = mockPesapal.verifyAndRegisterWebhook(order.orderTrackingId);
-      if (isSecond) throw new Error('Pesapal IPN deduplication failed to reject duplicate callback');
     });
 
     // 23. Phase 1 Migration SQL & MariaDB 11.4 Compatibility Check
@@ -1578,57 +1609,61 @@ export async function runAutomatedTestSuite(): Promise<{
 
       // 34. Phase 1 Client Deposit Initiation, Verification Replay & Reconciliation Regression (HTTP)
       await test('TEST-34', 'CLIENT_FUNDING', 'HTTP Client Deposit Initiation, PesaPal Verification & Replay Guard', async () => {
-        const initRes = await apiCall('POST', '/clients/me/deposits/initiate', {
-          token: clientAToken,
-          body: { amount: 100000, currency: 'USD', idempotencyKey: 'HTTP-DEP-A-01' },
+        await withTempFeatureFlags({ PESAPAL_ENABLED: 'true' }, async () => {
+          const initRes = await apiCall('POST', '/clients/me/deposits/initiate', {
+            token: clientAToken,
+            body: { amount: 100000, currency: 'USD', idempotencyKey: 'HTTP-DEP-A-01' },
+          });
+          if (initRes.status !== 201 || !initRes.data?.orderTrackingId) {
+            throw new Error(`Client A deposit initiate failed: ${initRes.status} ${JSON.stringify(initRes.data)}`);
+          }
+          const trackingId = initRes.data.orderTrackingId;
+
+          const verify1 = await apiCall('GET', `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(trackingId)}`, {
+            token: clientAToken,
+          });
+          if (verify1.status !== 200 || !verify1.data?.depositCredited) {
+            throw new Error(`Client A deposit verification failed: ${verify1.status} ${JSON.stringify(verify1.data)}`);
+          }
+
+          // Replay must NOT double credit
+          const verify2 = await apiCall('GET', `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(trackingId)}`, {
+            token: clientAToken,
+          });
+          if (verify2.status !== 200 || !verify2.data?.alreadyProcessed) {
+            throw new Error(`Deposit replay did not report alreadyProcessed=true: ${JSON.stringify(verify2.data)}`);
+          }
+
+          // Cross-client ownership check on deposit status
+          const verifyB = await apiCall('GET', `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(trackingId)}`, {
+            token: clientBToken,
+          });
+          if (verifyB.status !== 403) {
+            throw new Error(`Expected 403 when Client B queries Client A trackingId, got ${verifyB.status}`);
+          }
+
+          const accA = await testDb.queryOne<any>('SELECT available_balance FROM client_funding_accounts WHERE client_id = ?', [clientAId]);
+          if (Number(accA.available_balance) !== 100000) {
+            throw new Error(`Expected 100000 RWF available balance after deposit + replay, got ${accA.available_balance}`);
+          }
+
+          const { verifyClientFundingLedgerInvariants } = await import('./clientService.ts');
+          const recon = await verifyClientFundingLedgerInvariants(clientAId, testDb);
+          if (!recon.isBalanced) throw new Error(`Phase 1 deposit reconciliation discrepancy: ${recon.discrepancies.join('; ')}`);
         });
-        if (initRes.status !== 201 || !initRes.data?.orderTrackingId) {
-          throw new Error(`Client A deposit initiate failed: ${initRes.status} ${JSON.stringify(initRes.data)}`);
-        }
-        const trackingId = initRes.data.orderTrackingId;
-
-        const verify1 = await apiCall('GET', `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(trackingId)}`, {
-          token: clientAToken,
-        });
-        if (verify1.status !== 200 || !verify1.data?.depositCredited) {
-          throw new Error(`Client A deposit verification failed: ${verify1.status} ${JSON.stringify(verify1.data)}`);
-        }
-
-        // Replay must NOT double credit
-        const verify2 = await apiCall('GET', `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(trackingId)}`, {
-          token: clientAToken,
-        });
-        if (verify2.status !== 200 || !verify2.data?.alreadyProcessed) {
-          throw new Error(`Deposit replay did not report alreadyProcessed=true: ${JSON.stringify(verify2.data)}`);
-        }
-
-        // Cross-client ownership check on deposit status
-        const verifyB = await apiCall('GET', `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(trackingId)}`, {
-          token: clientBToken,
-        });
-        if (verifyB.status !== 403) {
-          throw new Error(`Expected 403 when Client B queries Client A trackingId, got ${verifyB.status}`);
-        }
-
-        const accA = await testDb.queryOne<any>('SELECT available_balance FROM client_funding_accounts WHERE client_id = ?', [clientAId]);
-        if (Number(accA.available_balance) !== 100000) {
-          throw new Error(`Expected 100000 RWF available balance after deposit + replay, got ${accA.available_balance}`);
-        }
-
-        const { verifyClientFundingLedgerInvariants } = await import('./clientService.ts');
-        const recon = await verifyClientFundingLedgerInvariants(clientAId, testDb);
-        if (!recon.isBalanced) throw new Error(`Phase 1 deposit reconciliation discrepancy: ${recon.discrepancies.join('; ')}`);
       });
 
       // 35. Full Client Task HTTP Lifecycle + TASK_BUDGET_SPEND + Completion Accounting
       await test('TEST-35', 'CLIENT_TASKS', 'HTTP Client Task Full Lifecycle, Budget Top-Up/Release, Spend & Completion', async () => {
-        // Fund Client B as well for later tests (50,000 RWF)
-        const depB = await apiCall('POST', '/clients/me/deposits/initiate', {
-          token: clientBToken,
-          body: { amount: 50000, currency: 'USD', idempotencyKey: 'HTTP-DEP-B-01' },
-        });
-        await apiCall('GET', `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(depB.data.orderTrackingId)}`, {
-          token: clientBToken,
+        // Fund Client B as well for later tests (50,000)
+        await withTempFeatureFlags({ PESAPAL_ENABLED: 'true' }, async () => {
+          const depB = await apiCall('POST', '/clients/me/deposits/initiate', {
+            token: clientBToken,
+            body: { amount: 50000, currency: 'USD', idempotencyKey: 'HTTP-DEP-B-01' },
+          });
+          await apiCall('GET', `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(depB.data.orderTrackingId)}`, {
+            token: clientBToken,
+          });
         });
 
         // 1. Create Draft (2000 * 3 = 6000)
@@ -2007,12 +2042,14 @@ export async function runAutomatedTestSuite(): Promise<{
           token: adminToken,
           body: { action: 'APPROVE', notes: 'Verified' },
         });
-        const depC = await apiCall('POST', '/clients/me/deposits/initiate', {
-          token: cToken,
-          body: { amount: 20000, currency: 'USD', idempotencyKey: 'HTTP-DEP-C-01' },
-        });
-        await apiCall('GET', `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(depC.data.orderTrackingId)}`, {
-          token: cToken,
+        await withTempFeatureFlags({ PESAPAL_ENABLED: 'true' }, async () => {
+          const depC = await apiCall('POST', '/clients/me/deposits/initiate', {
+            token: cToken,
+            body: { amount: 20000, currency: 'USD', idempotencyKey: 'HTTP-DEP-C-01' },
+          });
+          await apiCall('GET', `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(depC.data.orderTrackingId)}`, {
+            token: cToken,
+          });
         });
 
         const t1 = await apiCall('POST', '/clients/me/tasks', {
@@ -2948,22 +2985,24 @@ export async function runAutomatedTestSuite(): Promise<{
         });
 
         // 4) Record a genuine confirmed SUCCESSFUL deposit + matching CLIENT_DEPOSIT transaction -> deposit alone must NOT qualify!
-        const depInit1 = await apiCall('POST', '/clients/me/deposits/initiate', {
-          token: refClient1Token,
-          body: { amount: 50000, currency: 'USD', idempotencyKey: 'HTTP-REF-CLI1-DEP-01' },
+        await withTempFeatureFlags({ PESAPAL_ENABLED: 'true' }, async () => {
+          const depInit1 = await apiCall('POST', '/clients/me/deposits/initiate', {
+            token: refClient1Token,
+            body: { amount: 50000, currency: 'USD', idempotencyKey: 'HTTP-REF-CLI1-DEP-01' },
+          });
+          if (depInit1.status !== 201 || !depInit1.data?.orderTrackingId) {
+            throw new Error(`Referred client 1 deposit initiate failed: ${depInit1.status} ${JSON.stringify(depInit1.data)}`);
+          }
+          refClient1DepositId = depInit1.data.depositId;
+          const depVerify1 = await apiCall(
+            'GET',
+            `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(depInit1.data.orderTrackingId)}`,
+            { token: refClient1Token }
+          );
+          if (depVerify1.status !== 200 || !depVerify1.data?.depositCredited) {
+            throw new Error(`Referred client 1 deposit verify failed: ${depVerify1.status} ${JSON.stringify(depVerify1.data)}`);
+          }
         });
-        if (depInit1.status !== 201 || !depInit1.data?.orderTrackingId) {
-          throw new Error(`Referred client 1 deposit initiate failed: ${depInit1.status} ${JSON.stringify(depInit1.data)}`);
-        }
-        refClient1DepositId = depInit1.data.depositId;
-        const depVerify1 = await apiCall(
-          'GET',
-          `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(depInit1.data.orderTrackingId)}`,
-          { token: refClient1Token }
-        );
-        if (depVerify1.status !== 200 || !depVerify1.data?.depositCredited) {
-          throw new Error(`Referred client 1 deposit verify failed: ${depVerify1.status} ${JSON.stringify(depVerify1.data)}`);
-        }
 
         r1Check = await testDb.queryOne<any>('SELECT status, bonus_amount_usd_cents FROM referrals WHERE id = ?', [refClient1ReferralId]);
         rwdCnt = await testDb.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM referral_rewards WHERE referral_id = ?', [refClient1ReferralId]);
@@ -3148,21 +3187,23 @@ export async function runAutomatedTestSuite(): Promise<{
         }
         const cli2Token = loginCli2.data.token;
 
-        const depInit2 = await apiCall('POST', '/clients/me/deposits/initiate', {
-          token: cli2Token,
-          body: { amount: 20000, currency: 'USD', idempotencyKey: 'HTTP-REF-CLI2-DEP-01' },
+        await withTempFeatureFlags({ PESAPAL_ENABLED: 'true' }, async () => {
+          const depInit2 = await apiCall('POST', '/clients/me/deposits/initiate', {
+            token: cli2Token,
+            body: { amount: 20000, currency: 'USD', idempotencyKey: 'HTTP-REF-CLI2-DEP-01' },
+          });
+          if (depInit2.status !== 201 || !depInit2.data?.orderTrackingId) {
+            throw new Error(`Client 2 deposit initiate failed: ${depInit2.status}`);
+          }
+          const depVerify2 = await apiCall(
+            'GET',
+            `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(depInit2.data.orderTrackingId)}`,
+            { token: cli2Token }
+          );
+          if (depVerify2.status !== 200 || !depVerify2.data?.depositCredited) {
+            throw new Error(`Client 2 deposit verify failed: ${depVerify2.status}`);
+          }
         });
-        if (depInit2.status !== 201 || !depInit2.data?.orderTrackingId) {
-          throw new Error(`Client 2 deposit initiate failed: ${depInit2.status}`);
-        }
-        const depVerify2 = await apiCall(
-          'GET',
-          `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(depInit2.data.orderTrackingId)}`,
-          { token: cli2Token }
-        );
-        if (depVerify2.status !== 200 || !depVerify2.data?.depositCredited) {
-          throw new Error(`Client 2 deposit verify failed: ${depVerify2.status}`);
-        }
 
         const tCli2 = await apiCall('POST', '/clients/me/tasks', {
           token: cli2Token,
@@ -3456,6 +3497,7 @@ export async function runAutomatedTestSuite(): Promise<{
       const prevGoogleClientId = process.env.GOOGLE_CLIENT_ID;
       const prevGoogleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
       const prevGoogleRedirectUri = process.env.GOOGLE_REDIRECT_URI;
+      const prevGoogleOAuthEnabled = process.env.GOOGLE_OAUTH_ENABLED;
       const testGoogleClientId = 'test-aurum-google-client-id.apps.googleusercontent.com';
       const testGoogleClientSecret = 'test-aurum-google-client-secret';
       const testKid = 'aurum-test-rsa-key-1';
@@ -3494,10 +3536,11 @@ export async function runAutomatedTestSuite(): Promise<{
       let googleNewUserToken = '';
 
       try {
-        // 59. Unconfigured Guard, Authorization URL, CSRF State, Nonce, Signature & Expiry Rejection
+        // 59. Unconfigured/Disabled Guard, Authorization URL, CSRF State, Nonce, Signature & Expiry Rejection
         await test('TEST-59', 'GOOGLE_OAUTH', 'OAuth Configuration Guard, CSRF State, Nonce & RS256 Token Validation', async () => {
           delete process.env.GOOGLE_CLIENT_ID;
           delete process.env.GOOGLE_CLIENT_SECRET;
+          delete process.env.GOOGLE_OAUTH_ENABLED;
           resetGoogleOAuthStateForTesting();
 
           const featOff = await apiCall('GET', '/system/features', { uniqueIp: true });
@@ -3507,16 +3550,28 @@ export async function runAutomatedTestSuite(): Promise<{
 
           const urlUnconfigured = await apiCall('GET', '/auth/google/url?intent=LOGIN', { uniqueIp: true });
           if (urlUnconfigured.status !== 503) {
-            throw new Error(`Expected 503 when Google OAuth is unconfigured, got ${urlUnconfigured.status}`);
+            throw new Error(`Expected 503 when Google OAuth is unconfigured/disabled, got ${urlUnconfigured.status}`);
           }
 
           process.env.GOOGLE_CLIENT_ID = testGoogleClientId;
           process.env.GOOGLE_CLIENT_SECRET = testGoogleClientSecret;
           process.env.GOOGLE_REDIRECT_URI = `${baseUrl}/auth/google/callback`;
 
+          // Even with credentials present, Google login remains disabled until GOOGLE_OAUTH_ENABLED=true
+          const featDisabled = await apiCall('GET', '/system/features', { uniqueIp: true });
+          if (featDisabled.status !== 200 || featDisabled.data.googleAuthEnabled !== false) {
+            throw new Error(`Expected googleAuthEnabled=false when GOOGLE_OAUTH_ENABLED unset, got ${JSON.stringify(featDisabled.data)}`);
+          }
+          const urlDisabled = await apiCall('GET', '/auth/google/url?intent=LOGIN', { uniqueIp: true });
+          if (urlDisabled.status !== 503) {
+            throw new Error(`Expected 503 when GOOGLE_OAUTH_ENABLED is false, got ${urlDisabled.status}`);
+          }
+
+          process.env.GOOGLE_OAUTH_ENABLED = 'true';
+
           const featOn = await apiCall('GET', '/system/features', { uniqueIp: true });
           if (featOn.status !== 200 || featOn.data.googleAuthEnabled !== true) {
-            throw new Error(`Expected googleAuthEnabled=true when configured, got ${JSON.stringify(featOn.data)}`);
+            throw new Error(`Expected googleAuthEnabled=true when enabled and configured, got ${JSON.stringify(featOn.data)}`);
           }
 
           // Tampered CSRF state rejected
@@ -4132,6 +4187,8 @@ export async function runAutomatedTestSuite(): Promise<{
         });
       } finally {
         resetGoogleOAuthStateForTesting();
+        if (prevGoogleOAuthEnabled === undefined) delete process.env.GOOGLE_OAUTH_ENABLED;
+        else process.env.GOOGLE_OAUTH_ENABLED = prevGoogleOAuthEnabled;
         if (prevGoogleClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
         else process.env.GOOGLE_CLIENT_ID = prevGoogleClientId;
         if (prevGoogleClientSecret === undefined) delete process.env.GOOGLE_CLIENT_SECRET;
@@ -4543,10 +4600,11 @@ export async function runAutomatedTestSuite(): Promise<{
         });
         if (
           highTopUp.status !== 202 ||
-          !highTopUp.data?.requiresDualApproval ||
+          highTopUp.data?.superAdminApprovalRequired !== true ||
+          'requiresDualApproval' in (highTopUp.data || {}) ||
           highTopUp.data?.adjustmentRequest?.status !== 'PENDING_APPROVAL'
         ) {
-          throw new Error(`Expected 202 queued for dual approval, got ${highTopUp.status} ${JSON.stringify(highTopUp.data)}`);
+          throw new Error(`Expected 202 queued for Super Admin approval, got ${highTopUp.status} ${JSON.stringify(highTopUp.data)}`);
         }
         const adjReqId = highTopUp.data.adjustmentRequest.id;
 
@@ -6592,8 +6650,9 @@ export async function runAutomatedTestSuite(): Promise<{
       let rpcBuyer1PaymentId = '';
       const rpcAffectedUserIds: string[] = [];
 
-      // TEST-94: Direct 10% Purchase Referral Commission via Callback, Webhook & Status Endpoints
-      await test('TEST-94', 'PURCHASE_REFERRAL_10PCT', 'Direct 10% Referral Commission Credited Immediately Across Callback, Webhook & Status Confirmation', async () => {
+      await withTempFeatureFlags({ PESAPAL_ENABLED: 'true' }, async () => {
+        // TEST-94: Direct 10% Purchase Referral Commission via Callback, Webhook & Status Endpoints
+        await test('TEST-94', 'PURCHASE_REFERRAL_10PCT', 'Direct 10% Referral Commission Credited Immediately Across Callback, Webhook & Status Confirmation', async () => {
         const regRef = await apiCall('POST', '/auth/register', {
           uniqueIp: true,
           body: {
@@ -8404,6 +8463,7 @@ export async function runAutomatedTestSuite(): Promise<{
           );
         }
       });
+      }); // end temporary PESAPAL_ENABLED scope for preserved referral purchase/reversal tests
 
       // =====================================================================
       // COMPANY FUNDING ALLOCATION & AUTHORIZATION WORKFLOW (TEST-109 .. TEST-131)
@@ -9828,12 +9888,16 @@ export async function runAutomatedTestSuite(): Promise<{
       });
 
       // TEST-140: Payment honesty & USD manual settlement channels
-      await test('TEST-140', 'PAYMENT_HONESTY', 'USD Payment Rail Audit Honest (Pending Verification / Approval Flags) & Manual Settlement Channels Preserved', async () => {
+      await test('TEST-140', 'PAYMENT_HONESTY', 'USD Payment Rail Audit Honest (Temporarily Unavailable / Pending Flags) & Manual Settlement Channels Preserved', async () => {
         const featRes = await apiCall('GET', '/system/features');
         const auditList: any[] = featRes.data?.paymentCompatibility || [];
         const byId = new Map(auditList.map((item) => [item.id, item]));
-        if (byId.get('PESAPAL_USD_CARD')?.status !== 'PENDING_LIVE_USD_VERIFICATION' && byId.get('PESAPAL_USD_CARD')?.status !== 'VERIFIED_LIVE') {
-          throw new Error(`Unexpected PESAPAL_USD_CARD status: ${JSON.stringify(byId.get('PESAPAL_USD_CARD'))}`);
+        if (featRes.data?.pesapalEnabled) {
+          if (byId.get('PESAPAL_USD_CARD')?.status !== 'PENDING_LIVE_USD_VERIFICATION' && byId.get('PESAPAL_USD_CARD')?.status !== 'VERIFIED_LIVE') {
+            throw new Error(`Unexpected PESAPAL_USD_CARD status: ${JSON.stringify(byId.get('PESAPAL_USD_CARD'))}`);
+          }
+        } else if (byId.get('PESAPAL_USD_CARD')?.status !== 'TEMPORARILY_UNAVAILABLE') {
+          throw new Error(`Expected PESAPAL_USD_CARD status TEMPORARILY_UNAVAILABLE when disabled, got: ${JSON.stringify(byId.get('PESAPAL_USD_CARD'))}`);
         }
         for (const pendingId of ['MPESA_DRC_USD', 'ORANGE_MONEY_DRC_USD', 'AIRTEL_MONEY_DRC_USD']) {
           if (byId.get(pendingId)?.status !== 'PENDING_GATEWAY_APPROVAL') {
@@ -11423,27 +11487,29 @@ export async function runAutomatedTestSuite(): Promise<{
           throw new Error("src/App.tsx missing authoritative check verifyRes.paymentRecordStatus === 'SUCCESSFUL'");
         }
 
-        const buyer = await createTestMemberWithCurrency({ tag: 'mt09_card', currency: 'USD' });
-        const initRes = await apiCall('POST', '/memberships/subscribe', {
-          token: buyer.token,
-          body: { planId: mtPlanUsdStarterId, paymentMethod: 'CARD' },
+        await withTempFeatureFlags({ PESAPAL_ENABLED: 'true' }, async () => {
+          const buyer = await createTestMemberWithCurrency({ tag: 'mt09_card', currency: 'USD' });
+          const initRes = await apiCall('POST', '/memberships/subscribe', {
+            token: buyer.token,
+            body: { planId: mtPlanUsdStarterId, paymentMethod: 'CARD' },
+          });
+          if (initRes.status !== 200 || !initRes.data?.transactionReference) {
+            throw new Error(`MT-09 CARD subscribe failed: ${initRes.status}`);
+          }
+          const statusRes = await apiCall(
+            'GET',
+            `/payments/pesapal/status?orderTrackingId=${encodeURIComponent(initRes.data.transactionReference)}`,
+            { token: buyer.token }
+          );
+          if (
+            statusRes.status !== 200 ||
+            !statusRes.data?.verified ||
+            !statusRes.data?.subscriptionActivated ||
+            statusRes.data?.paymentRecordStatus !== 'SUCCESSFUL'
+          ) {
+            throw new Error(`MT-09 status endpoint mismatch: ${statusRes.status} ${JSON.stringify(statusRes.data)}`);
+          }
         });
-        if (initRes.status !== 200 || !initRes.data?.transactionReference) {
-          throw new Error(`MT-09 CARD subscribe failed: ${initRes.status}`);
-        }
-        const statusRes = await apiCall(
-          'GET',
-          `/payments/pesapal/status?orderTrackingId=${encodeURIComponent(initRes.data.transactionReference)}`,
-          { token: buyer.token }
-        );
-        if (
-          statusRes.status !== 200 ||
-          !statusRes.data?.verified ||
-          !statusRes.data?.subscriptionActivated ||
-          statusRes.data?.paymentRecordStatus !== 'SUCCESSFUL'
-        ) {
-          throw new Error(`MT-09 status endpoint mismatch: ${statusRes.status} ${JSON.stringify(statusRes.data)}`);
-        }
       });
 
       // =====================================================================
@@ -11517,14 +11583,14 @@ export async function runAutomatedTestSuite(): Promise<{
       // USD-01: Operational USD transactions succeed end-to-end across all core workflows
       await test('USD-01', 'USD_ENFORCEMENT', 'USD Transactions Succeed Across Client Funding, Client Tasks, Company Funds, Wallets & Withdrawals', async () => {
         const cli = await createVerifiedUsdClient('u01');
-        // 1. Client USD deposit initiation + USD admin funding adjustment
-        const depInit = await apiCall('POST', '/clients/me/deposits/initiate', {
+        // 1. Pesapal client deposit initiation is safely blocked (503) while admin USD funding credit succeeds
+        const depBlocked = await apiCall('POST', '/clients/me/deposits/initiate', {
           token: cli.token,
           uniqueIp: true,
           body: { amount: 2500, currency: 'USD', idempotencyKey: `u01_dep_${usdTs}` },
         });
-        if (depInit.status !== 200 && depInit.status !== 201) {
-          throw new Error(`USD client deposit initiation failed: ${depInit.status} ${JSON.stringify(depInit.data)}`);
+        if (depBlocked.status !== 503 || depBlocked.data?.code !== 'PESAPAL_TEMPORARILY_UNAVAILABLE') {
+          throw new Error(`Expected 503 PESAPAL_TEMPORARILY_UNAVAILABLE on client deposit initiate, got: ${depBlocked.status} ${JSON.stringify(depBlocked.data)}`);
         }
         const cliAdj = await apiCall('POST', `/admin/clients/${cli.clientId}/funding/adjust`, {
           token: adminToken,
@@ -14808,27 +14874,29 @@ export async function runAutomatedTestSuite(): Promise<{
             });
           }
 
-          // Client funding deposit replay vs conflict
-          const cli = await createVerifiedUsdClient(`wsec_${wsecTs}`);
-          const cliKey = `WSEC-CLI-DEP-${wsecTs}`;
-          const c1 = await apiCall('POST', '/clients/me/deposits/initiate', {
-            token: cli.token,
-            uniqueIp: true,
-            body: { amount: 3000, paymentMethod: 'CASH_OFFICE', idempotencyKey: cliKey },
+          // Client funding deposit replay vs conflict (preserved helper verified under explicit opt-in)
+          await withTempFeatureFlags({ PESAPAL_ENABLED: 'true' }, async () => {
+            const cli = await createVerifiedUsdClient(`wsec_${wsecTs}`);
+            const cliKey = `WSEC-CLI-DEP-${wsecTs}`;
+            const c1 = await apiCall('POST', '/clients/me/deposits/initiate', {
+              token: cli.token,
+              uniqueIp: true,
+              body: { amount: 3000, paymentMethod: 'CASH_OFFICE', idempotencyKey: cliKey },
+            });
+            const cReplay = await apiCall('POST', '/clients/me/deposits/initiate', {
+              token: cli.token,
+              uniqueIp: true,
+              body: { amount: 3000, paymentMethod: 'CASH_OFFICE', idempotencyKey: cliKey },
+            });
+            const cConf = await apiCall('POST', '/clients/me/deposits/initiate', {
+              token: cli.token,
+              uniqueIp: true,
+              body: { amount: 3500, paymentMethod: 'CASH_OFFICE', idempotencyKey: cliKey },
+            });
+            if (c1.status !== 201 || cReplay.status !== 200 || cConf.status !== 409) {
+              throw new Error(`Client deposit idempotency failed: c1=${c1.status}, replay=${cReplay.status}, conf=${cConf.status}`);
+            }
           });
-          const cReplay = await apiCall('POST', '/clients/me/deposits/initiate', {
-            token: cli.token,
-            uniqueIp: true,
-            body: { amount: 3000, paymentMethod: 'CASH_OFFICE', idempotencyKey: cliKey },
-          });
-          const cConf = await apiCall('POST', '/clients/me/deposits/initiate', {
-            token: cli.token,
-            uniqueIp: true,
-            body: { amount: 3500, paymentMethod: 'CASH_OFFICE', idempotencyKey: cliKey },
-          });
-          if (c1.status !== 201 || cReplay.status !== 200 || cConf.status !== 409) {
-            throw new Error(`Client deposit idempotency failed: c1=${c1.status}, replay=${cReplay.status}, conf=${cConf.status}`);
-          }
 
           // Membership WALLET checkout replay vs conflict
           const wsecPlanAltId = `plan_wsec_alt_${wsecTs}`;
@@ -16572,6 +16640,272 @@ export async function runAutomatedTestSuite(): Promise<{
       // V22 CURRENCY CLASSIFICATION & HISTORICAL AMOUNT PROTECTION (V22-00 .. V22-12)
       // =====================================================================
       await runV22MigrationTests(test);
+
+      // =====================================================================
+      // TEMPORARY DISABLEMENT: PESAPAL & GOOGLE LOGIN FAIL-CLOSED SUITE (TD-01 .. TD-06)
+      // =====================================================================
+      await test('TD-01', 'TEMPORARY_DISABLEMENT', 'Default Startup & Feature Flags Report Pesapal & Google Login Disabled Without Requiring Their Env Vars', async () => {
+        const savedEnv: Record<string, string | undefined> = {};
+        const keys = [
+          'PESAPAL_ENABLED',
+          'PESAPAL_ENV',
+          'PESAPAL_CONSUMER_KEY',
+          'PESAPAL_CONSUMER_SECRET',
+          'PESAPAL_IPN_ID',
+          'PESAPAL_CALLBACK_URL',
+          'PESAPAL_LIVE_USD_VERIFIED',
+          'GOOGLE_OAUTH_ENABLED',
+          'GOOGLE_CLIENT_ID',
+          'GOOGLE_CLIENT_SECRET',
+          'GOOGLE_REDIRECT_URI',
+        ];
+        for (const k of keys) {
+          savedEnv[k] = process.env[k];
+          delete process.env[k];
+        }
+        try {
+          const healthRes = await apiCall('GET', '/health', { uniqueIp: true });
+          if (healthRes.status !== 200 || healthRes.data?.status !== 'HEALTHY') {
+            throw new Error(`Expected /health 200 HEALTHY without Pesapal/Google env vars, got ${healthRes.status} ${JSON.stringify(healthRes.data)}`);
+          }
+          const featRes = await apiCall('GET', '/system/features', { uniqueIp: true });
+          if (
+            featRes.status !== 200 ||
+            featRes.data?.googleAuthEnabled !== false ||
+            featRes.data?.pesapalEnabled !== false ||
+            featRes.data?.subscriptionPaymentMode !== 'WALLET' ||
+            featRes.data?.pesapalGateway?.operationalStatus !== 'TEMPORARILY_UNAVAILABLE'
+          ) {
+            throw new Error(`Unexpected /system/features while disabled: ${JSON.stringify(featRes.data)}`);
+          }
+        } finally {
+          for (const k of keys) {
+            if (savedEnv[k] === undefined) delete process.env[k];
+            else process.env[k] = savedEnv[k];
+          }
+        }
+      });
+
+      await test('TD-02', 'TEMPORARY_DISABLEMENT', 'Google Login Initiation & Callback Fail Closed (503) & Preserve Existing Google Accounts', async () => {
+        const tdTs = Date.now();
+        const existingGoogleId = generateId('usr_td_goog');
+        await testDb.execute(
+          `INSERT INTO users (id, email, phone_number, password_hash, google_sub, auth_provider, status)
+           VALUES (?, ?, ?, '!GOOGLE_OAUTH_ONLY!hash', ?, 'GOOGLE', 'ACTIVE')`,
+          [existingGoogleId, `td_goog_${tdTs}@aurum.cd`, `+2438181${String(tdTs).slice(-5)}`, `sub_td_${tdTs}`]
+        );
+        const beforeUserCnt = Number((await testDb.queryOne<any>('SELECT COUNT(*) AS cnt FROM users'))?.cnt || 0);
+        const beforeSessCnt = Number((await testDb.queryOne<any>('SELECT COUNT(*) AS cnt FROM login_sessions'))?.cnt || 0);
+
+        await withTempFeatureFlags({ GOOGLE_OAUTH_ENABLED: undefined }, async () => {
+          const urlRes = await apiCall('GET', '/auth/google/url?intent=LOGIN', { uniqueIp: true });
+          if (urlRes.status !== 503 || urlRes.data?.code !== 'GOOGLE_LOGIN_TEMPORARILY_UNAVAILABLE') {
+            throw new Error(`Expected 503 on /auth/google/url, got ${urlRes.status} ${JSON.stringify(urlRes.data)}`);
+          }
+          const cbRes = await apiCall('GET', '/auth/google/callback?code=fake&state=fake', { uniqueIp: true });
+          if (cbRes.status !== 503 || !String(cbRes.data?.raw || '').includes('AURUM_GOOGLE_AUTH_ERROR')) {
+            throw new Error(`Expected 503 error HTML on /auth/google/callback, got ${cbRes.status}`);
+          }
+        });
+
+        const afterUserCnt = Number((await testDb.queryOne<any>('SELECT COUNT(*) AS cnt FROM users'))?.cnt || 0);
+        const afterSessCnt = Number((await testDb.queryOne<any>('SELECT COUNT(*) AS cnt FROM login_sessions'))?.cnt || 0);
+        const keptUser = await testDb.queryOne<any>('SELECT google_sub, auth_provider FROM users WHERE id = ?', [existingGoogleId]);
+        if (afterUserCnt !== beforeUserCnt || afterSessCnt !== beforeSessCnt || keptUser?.auth_provider !== 'GOOGLE') {
+          throw new Error('Google disablement mutated users/sessions or failed preserving historical Google user');
+        }
+      });
+
+      await test('TD-03', 'TEMPORARY_DISABLEMENT', 'Customer Pesapal Checkout & Client Deposit Initiation Blocked (503) With Zero DB Writes', async () => {
+        const tdMem = await createTestMemberWithCurrency({ tag: 'td03_mem', currency: 'USD' });
+        const tdCli = await createVerifiedUsdClient('td03_cli');
+
+        const payBefore = Number((await testDb.queryOne<any>('SELECT COUNT(*) AS cnt FROM membership_payments'))?.cnt || 0);
+        const depBefore = Number((await testDb.queryOne<any>('SELECT COUNT(*) AS cnt FROM client_deposits'))?.cnt || 0);
+
+        const cardSubExplicit = await apiCall('POST', '/memberships/subscribe', {
+          token: tdMem.token,
+          uniqueIp: true,
+          body: { planId: mtPlanUsdStarterId, paymentMethod: 'CARD' },
+        });
+        const cardSubImplicit = await apiCall('POST', '/memberships/subscribe', {
+          token: tdMem.token,
+          uniqueIp: true,
+          body: { planId: mtPlanUsdStarterId },
+        });
+        const cliDepInit = await apiCall('POST', '/clients/me/deposits/initiate', {
+          token: tdCli.token,
+          uniqueIp: true,
+          body: { amount: 2500, currency: 'USD', idempotencyKey: `td03_${Date.now()}` },
+        });
+
+        if (
+          cardSubExplicit.status !== 503 ||
+          cardSubImplicit.status !== 503 ||
+          cliDepInit.status !== 503
+        ) {
+          throw new Error(
+            `Expected 503 on Pesapal initiation paths, got explicit=${cardSubExplicit.status}, implicit=${cardSubImplicit.status}, dep=${cliDepInit.status}`
+          );
+        }
+
+        const payAfter = Number((await testDb.queryOne<any>('SELECT COUNT(*) AS cnt FROM membership_payments'))?.cnt || 0);
+        const depAfter = Number((await testDb.queryOne<any>('SELECT COUNT(*) AS cnt FROM client_deposits'))?.cnt || 0);
+        if (payAfter !== payBefore || depAfter !== depBefore) {
+          throw new Error(`Blocked Pesapal initiation wrote DB rows: pay ${payBefore}->${payAfter}, dep ${depBefore}->${depAfter}`);
+        }
+      });
+
+      await test('TD-04', 'TEMPORARY_DISABLEMENT', 'Pesapal Callbacks, Webhooks & Status Endpoints Refuse Confirmation & Preserve Historical Records', async () => {
+        const tdTs = Date.now();
+        const tdMem = await createTestMemberWithCurrency({ tag: 'td04_mem', currency: 'USD' });
+        const tdCli = await createVerifiedUsdClient('td04_cli');
+        const tdSubId = `sub_td04_${tdTs}`;
+        const tdPayId = `pay_td04_${tdTs}`;
+        const tdPayRef = `pesa_td04_sub_${tdTs}`;
+        const tdDepId = `cdep_td04_${tdTs}`;
+        const tdDepRef = `pesa_td04_dep_${tdTs}`;
+        const nowSqlTd = toSqlDateTime();
+        const expSqlTd = toSqlDateTime(new Date(Date.now() + 30 * 86400000));
+
+        const fundAcc = await testDb.queryOne<any>('SELECT id FROM client_funding_accounts WHERE client_id = ?', [tdCli.clientId]);
+        await testDb.execute(
+          `INSERT INTO subscriptions (id, user_id, plan_id, status, starts_at, expires_at, auto_renew)
+           VALUES (?, ?, ?, 'PENDING', ?, ?, 1)`,
+          [tdSubId, tdMem.userId, mtPlanUsdStarterId, nowSqlTd, expSqlTd]
+        );
+        await testDb.execute(
+          `INSERT INTO membership_payments (id, subscription_id, user_id, amount, currency, payment_method, provider_reference, external_transaction_id, status, paid_at)
+           VALUES (?, ?, ?, 500, 'USD', 'CARD', ?, ?, 'PENDING', NULL)`,
+          [tdPayId, tdSubId, tdMem.userId, tdPayRef, tdPayRef]
+        );
+        await testDb.execute(
+          `INSERT INTO client_deposits (id, client_id, funding_account_id, transaction_reference, provider_reference, external_transaction_id, amount, currency, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 5000, 'USD', 'PENDING', ?, ?)`,
+          [tdDepId, tdCli.clientId, fundAcc.id, `tx_td04_${tdTs}`, tdDepRef, tdDepRef, nowSqlTd, nowSqlTd]
+        );
+
+        const cbRes = await fetch(`${baseUrl}/payments/pesapal/callback?OrderTrackingId=${encodeURIComponent(tdPayRef)}`, {
+          redirect: 'manual',
+        });
+        const whPost = await apiCall('POST', '/webhooks/pesapal', {
+          uniqueIp: true,
+          body: { OrderTrackingId: tdPayRef, OrderNotificationType: 'IPNCHANGE' },
+        });
+        const whNav = await fetch(`${baseUrl}/webhooks/pesapal?OrderTrackingId=${encodeURIComponent(tdPayRef)}`, {
+          headers: { Accept: 'text/html' },
+          redirect: 'manual',
+        });
+        const memSt = await apiCall('GET', `/payments/pesapal/status?orderTrackingId=${encodeURIComponent(tdPayRef)}`, {
+          token: tdMem.token,
+        });
+        const cliSt = await apiCall('GET', `/clients/deposits/pesapal/status?orderTrackingId=${encodeURIComponent(tdDepRef)}`, {
+          token: tdCli.token,
+        });
+
+        if (
+          cbRes.status !== 302 ||
+          !String(cbRes.headers.get('location') || '').includes('TEMPORARILY_UNAVAILABLE') ||
+          whPost.status !== 503 ||
+          whNav.status !== 302 ||
+          !String(whNav.headers.get('location') || '').includes('TEMPORARILY_UNAVAILABLE') ||
+          memSt.status !== 503 ||
+          cliSt.status !== 503
+        ) {
+          throw new Error(
+            `Expected safe disablement responses: cb=${cbRes.status}, whPost=${whPost.status}, whNav=${whNav.status}, memSt=${memSt.status}, cliSt=${cliSt.status}`
+          );
+        }
+
+        // Verify pending records were NOT modified or credited
+        const payRow = await testDb.queryOne<any>('SELECT status FROM membership_payments WHERE id = ?', [tdPayId]);
+        const depRow = await testDb.queryOne<any>('SELECT status FROM client_deposits WHERE id = ?', [tdDepId]);
+        const depRead = await apiCall('GET', `/clients/me/deposits/${tdDepId}`, { token: tdCli.token });
+        if (payRow?.status !== 'PENDING' || depRow?.status !== 'PENDING' || depRead.status !== 200 || depRead.data?.deposit?.id !== tdDepId) {
+          throw new Error('Historical records were modified or unreadable while Pesapal is disabled');
+        }
+      });
+
+      await test('TD-05', 'TEMPORARY_DISABLEMENT', 'Email/Password Auth, WALLET Subscription Checkout & Super Admin MANUAL_CREDIT Remain Fully Functional', async () => {
+        const tdTs = Date.now();
+        const regEmail = `td05_mem_${tdTs}@aurum.cd`;
+        const regRes = await apiCall('POST', '/auth/register', {
+          uniqueIp: true,
+          body: {
+            email: regEmail,
+            phoneNumber: `+2438172${String(tdTs).slice(-5)}`,
+            password: 'AurumSecure#2026!',
+            firstName: 'Local',
+            lastName: 'Member',
+          },
+        });
+        if (regRes.status !== 201 || !regRes.data?.token) {
+          throw new Error(`Local registration failed while Google/Pesapal disabled: ${regRes.status}`);
+        }
+        const loginRes = await apiCall('POST', '/auth/login', {
+          uniqueIp: true,
+          body: { email: regEmail, password: 'AurumSecure#2026!' },
+        });
+        if (loginRes.status !== 200 || !loginRes.data?.token) {
+          throw new Error(`Local email/password login failed while Google/Pesapal disabled: ${loginRes.status}`);
+        }
+        const forgotRes = await apiCall('POST', '/auth/forgot-password', {
+          uniqueIp: true,
+          body: { email: regEmail },
+        });
+        if (forgotRes.status !== 200) {
+          throw new Error(`Password reset request failed while Google/Pesapal disabled: ${forgotRes.status}`);
+        }
+
+        // Fund new member via Super Admin MANUAL_CREDIT queue -> Super Admin approves -> WALLET subscription checkout
+        const uid = regRes.data.user.id as string;
+        const topupRes = await apiCall('POST', `/admin/wallets/${uid}/topup`, {
+          token: finAdminToken,
+          uniqueIp: true,
+          body: {
+            amount: 1500,
+            classification: 'REFUND',
+            reason: 'TD-05 wallet checkout test credit',
+            externalReference: `TD05-REF-${tdTs}`,
+            idempotencyKey: `td05-topup-${tdTs}`,
+          },
+        });
+        if (topupRes.status !== 202 || !topupRes.data?.adjustmentRequest?.id) {
+          throw new Error(`Expected 202 queued MANUAL_CREDIT, got ${topupRes.status} ${JSON.stringify(topupRes.data)}`);
+        }
+        const approveRes = await apiCall('POST', `/admin/wallets/adjustments/${topupRes.data.adjustmentRequest.id}/decision`, {
+          token: adminToken,
+          uniqueIp: true,
+          body: { decision: 'APPROVE', notes: 'TD-05 Super Admin approval' },
+        });
+        if (approveRes.status !== 200) {
+          throw new Error(`Super Admin MANUAL_CREDIT approval failed: ${approveRes.status}`);
+        }
+        const walletSubRes = await apiCall('POST', '/memberships/subscribe', {
+          token: loginRes.data.token,
+          uniqueIp: true,
+          body: { planId: mtPlanUsdStarterId, paymentMethod: 'WALLET', currency: 'USD', idempotencyKey: `td05_w_${tdTs}` },
+        });
+        if (walletSubRes.status !== 200 || walletSubRes.data?.status !== 'ACTIVE') {
+          throw new Error(`WALLET subscription checkout failed while Pesapal disabled: ${walletSubRes.status} ${JSON.stringify(walletSubRes.data)}`);
+        }
+      });
+
+      await test('TD-06', 'TEMPORARY_DISABLEMENT', 'Frontend Components Gate Google Login & Pesapal Controls Default-Off', async () => {
+        const authModalSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'components', 'AuthModal.tsx'), 'utf8');
+        const memberDashSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'components', 'MemberDashboard.tsx'), 'utf8');
+        const clientDashSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'components', 'ClientDashboard.tsx'), 'utf8');
+        if (
+          !authModalSrc.includes('googleAuthEnabled = false') ||
+          !authModalSrc.includes('{googleAuthEnabled && (') ||
+          !memberDashSrc.includes('pesapalEnabled = false') ||
+          !memberDashSrc.includes('{pesapalEnabled ? (') ||
+          !clientDashSrc.includes('pesapalEnabled = false') ||
+          !clientDashSrc.includes('!pesapalEnabled ? (')
+        ) {
+          throw new Error('Frontend UI components do not cleanly gate Google Login or Pesapal UI controls default-off.');
+        }
+      });
     } finally {
       setDatabaseClient(prevDbHttp);
       if (httpServer) {

@@ -240,7 +240,36 @@ test('11. Production database selected in staging fails before database access',
     AURUM_STAGING_DB_ALLOWLIST: 'newsycpt_paidstaged,custom_prod_db',
   };
 
-  for (const env of [prodDbInStaging, poisonedAllowlist, matchingProdEnvVar]) {
+  const juliusProdCfg = validateRuntimeConfig({
+    AURUM_ENV: 'production',
+    NODE_ENV: 'production',
+    DATABASE_DRIVER: 'mysql',
+    MYSQL_HOST: 'localhost',
+    MYSQL_PORT: '3306',
+    MYSQL_USER: 'newsycpt_julius',
+    MYSQL_DATABASE: 'newsycpt_julius',
+    MYSQL_PROD_DATABASE: 'newsycpt_julius',
+  });
+  assert.equal(juliusProdCfg.isProduction, true);
+  assert.equal(juliusProdCfg.mysql.database, 'newsycpt_julius');
+
+  const juliusDbInStaging = {
+    ...VALID_STAGING_ENV,
+    MYSQL_DATABASE: 'newsycpt_julius',
+  };
+  const juliusAllowlistInStaging = {
+    ...VALID_STAGING_ENV,
+    MYSQL_DATABASE: 'newsycpt_julius',
+    AURUM_STAGING_DB_ALLOWLIST: 'newsycpt_paidstaged,newsycpt_julius',
+  };
+
+  for (const env of [
+    prodDbInStaging,
+    poisonedAllowlist,
+    matchingProdEnvVar,
+    juliusDbInStaging,
+    juliusAllowlistInStaging,
+  ]) {
     assert.throws(() => validateRuntimeConfig(env), /production database/i);
     await assertMysqlConnectFailsBeforePool(env, /production database/i);
   }

@@ -55,16 +55,20 @@ export const LANDING_LOCALE: Record<SupportedLanguage, Record<string, string>> =
     'landing.planPopular': 'Recommandé',
     'landing.planPeriodDays': '/ {{days}}j',
     'landing.planActivateCta': 'Activer via Carte USD (Pesapal)',
+    'landing.planActivateWalletCta': 'Activer via Portefeuille USD',
     'landing.paymentTruthTitle': 'État réel des canaux de paiement (RDC)',
     'landing.paymentTruthSubtitle':
       'Transparence technique exacte : toutes les opérations actives s’exécutent en USD ($) ; aucun canal Mobile Money RDC ni CDF passerelle n’est prétendu actif sans agrément vérifié.',
     'landing.paymentOperational': 'Opérationnel',
+    'landing.paymentTemporarilyUnavailable': 'Temporairement indisponible',
     'landing.paymentPendingLiveUsd': 'En attente de vérification USD live',
     'landing.paymentPending': 'En attente d’approbation passerelle',
     'landing.paymentManualTreasury': 'Trésorerie manuelle USD',
     'landing.channel.PESAPAL_USD_CARD.label': 'Pesapal v3 — Visa / Mastercard International (USD)',
     'landing.channel.PESAPAL_USD_CARD.notes':
       'Intégration Pesapal v3 configurée en USD ; la vérification par transaction réelle en production reste requise avant confirmation live.',
+    'landing.channel.PESAPAL_USD_CARD.notesUnavailable':
+      'Temporairement indisponible : les paiements par carte Pesapal sont suspendus pour le moment. L’historique des paiements existants reste intact.',
     'landing.channel.MPESA_DRC_USD.label': 'Vodacom M-Pesa RDC (USD)',
     'landing.channel.MPESA_DRC_USD.notes':
       'NON VÉRIFIÉ / NON ACTIVÉ : approbation directe de l’agrégateur Mobile Money et vérification de règlement USD requises.',
@@ -88,9 +92,13 @@ export const LANDING_LOCALE: Record<SupportedLanguage, Record<string, string>> =
     'landing.faq1.q': 'Comment accéder aux missions rémunérées en USD sur AURUM ?',
     'landing.faq1.a':
       'Créez un compte membre, complétez votre profil et votre vérification KYC, puis activez une formule d’adhésion USD (par solde portefeuille ou carte Pesapal) pour postuler aux missions publiées par les entreprises ou financées par la réserve AURUM.',
+    'landing.faq1.aWalletOnly':
+      'Créez un compte membre, complétez votre profil et votre vérification KYC, puis activez une formule d’adhésion USD via votre solde portefeuille disponible pour postuler aux missions financées en USD (le paiement par carte Pesapal est temporairement indisponible).',
     'landing.faq2.q': 'Quels canaux de paiement sont réellement actifs pour la RDC ?',
     'landing.faq2.a':
       'Les cartes Visa/Mastercard en USD via Pesapal et la file de trésorerie manuelle auditée en USD à Kinshasa sont opérationnelles. En revanche, Vodacom M-Pesa RDC, Orange Money RDC, Airtel Money RDC et Pesapal en CDF restent désactivés / en attente d’approbation passerelle.',
+    'landing.faq2.aWalletOnly':
+      'La file de trésorerie manuelle auditée en USD à Kinshasa et l’activation d’adhésion via le solde portefeuille sont opérationnelles. Les paiements par carte Pesapal sont temporairement indisponibles, et Mobile Money RDC reste en attente d’approbation passerelle.',
     'landing.faq3.q': 'Comment sont gérés l’USD opérationnel et les archives historiques CDF / RWF ?',
     'landing.faq3.a':
       'Toutes les nouvelles opérations (adhésions, dépôts, missions, parrainages et retraits) utilisent exclusivement le dollar américain (USD). Les anciens enregistrements historiques en CDF et RWF restent conservés intacts en lecture seule pour l’audit, sans conversion silencieuse.',
@@ -153,16 +161,20 @@ export const LANDING_LOCALE: Record<SupportedLanguage, Record<string, string>> =
     'landing.planPopular': 'Eponami mingi',
     'landing.planPeriodDays': '/ mikolo {{days}}',
     'landing.planActivateCta': 'Futa na Carte USD (Pesapal)',
+    'landing.planActivateWalletCta': 'Futa na Porte-monnaie USD',
     'landing.paymentTruthTitle': 'Ezaleli ya solo ya ba nzela ya lifuti (RDC)',
     'landing.paymentTruthSubtitle':
       'Polele ya solo : misala nyonso ezali na USD ($) ; Mobile Money RDC ezali naino kozela ndingisa ya passerelle mpe Pesapal USD ezali kozela bondimi ya transaction ya solo.',
     'landing.paymentOperational': 'Ezali kosala',
+    'landing.paymentTemporarilyUnavailable': 'Ekangami mwa moke',
     'landing.paymentPendingLiveUsd': 'Ezali kozela bondimi ya USD live',
     'landing.paymentPending': 'Ezali kozela ndingisa ya passerelle',
     'landing.paymentManualTreasury': 'Trésorerie manuelle USD',
     'landing.channel.PESAPAL_USD_CARD.label': 'Pesapal v3 — Visa / Mastercard (USD)',
     'landing.channel.PESAPAL_USD_CARD.notes':
       'Ebongisami na USD na Pesapal v3, kasi ezali naino kozela bondimi ya transaction ya solo na production.',
+    'landing.channel.PESAPAL_USD_CARD.notesUnavailable':
+      'Ekangami mwa moke sikoyo : kofuta na carte Pesapal etelemisami mpo na ntango oyo. Istware ya mbongo ya kala ebatelami.',
     'landing.channel.MPESA_DRC_USD.label': 'Vodacom M-Pesa RDC (USD)',
     'landing.channel.MPESA_DRC_USD.notes': 'Ezali kozela ndingisa ya agrégateur RDC mpe bondimi ya USD.',
     'landing.channel.ORANGE_MONEY_DRC_USD.label': 'Orange Money RDC (USD)',
@@ -181,9 +193,13 @@ export const LANDING_LOCALE: Record<SupportedLanguage, Record<string, string>> =
     'landing.faq1.q': 'Ndenge nini nakoki kozwa misala ya lifuti na USD na AURUM ?',
     'landing.faq1.a':
       'Fungola compte ya mosali, silisa profil mpe KYC na yo, mpe futa abonnement ya USD (na porte-monnaie to carte Pesapal) mpo na kozwa misala ya solo oyo efutami na USD.',
+    'landing.faq1.aWalletOnly':
+      'Fungola compte ya mosali, silisa profil mpe KYC na yo, mpe futa abonnement ya USD na porte-monnaie na yo mpo na kozwa misala ya USD (kofuta na carte Pesapal ekangami mwa moke sikoyo).',
     'landing.faq2.q': 'Ba nzela nini ya mbongo ezali kosala solo na RDC ?',
     'landing.faq2.a':
       'Carte Visa/Mastercard na USD (Pesapal) mpe molongo ya trésorerie ya Kinshasa na USD ezali kosala. Vodacom M-Pesa RDC, Orange Money RDC, Airtel Money RDC mpe Pesapal CDF ezali naino kozela ndingisa ya passerelle.',
+    'landing.faq2.aWalletOnly':
+      'Molongo ya trésorerie ya Kinshasa na USD mpe kofuta abonnement na porte-monnaie ezali kosala. Kofuta na carte Pesapal ekangami mwa moke sikoyo, mpe Mobile Money RDC ezali kozela ndingisa ya passerelle.',
     'landing.faq3.q': 'Ndenge nini bozali kosalela USD mpe kobatela ba comptes ya kala CDF / RWF ?',
     'landing.faq3.a': 'Misala nyonso ya sika ezali kaka na USD ($). Ba comptes ya kala ya CDF mpe RWF etikalaka kaka mpo na botali kozanga kobongola yango.',
     'landing.faq4.q': 'Mpo na nini misala ya solo esengaka mbongo liboso ?',
@@ -245,16 +261,20 @@ export const LANDING_LOCALE: Record<SupportedLanguage, Record<string, string>> =
     'landing.planPopular': 'Popular',
     'landing.planPeriodDays': '/ {{days}}d',
     'landing.planActivateCta': 'Activate via USD Card (Pesapal)',
+    'landing.planActivateWalletCta': 'Activate via USD Wallet',
     'landing.paymentTruthTitle': 'DRC Payment Channel Operational Matrix',
     'landing.paymentTruthSubtitle':
       'Accurate operational status: all active operations enforce USD ($), while DRC Mobile Money rails and live Pesapal USD settlement remain honestly flagged until verified.',
     'landing.paymentOperational': 'Operational',
+    'landing.paymentTemporarilyUnavailable': 'Temporarily Unavailable',
     'landing.paymentPendingLiveUsd': 'Pending Live USD Verification',
     'landing.paymentPending': 'Pending Gateway Approval',
     'landing.paymentManualTreasury': 'Manual USD Treasury Queue',
     'landing.channel.PESAPAL_USD_CARD.label': 'Pesapal v3 — Visa / Mastercard (USD)',
     'landing.channel.PESAPAL_USD_CARD.notes':
       'Configured for Pesapal v3 USD checkout; live production USD transaction and settlement verification still required.',
+    'landing.channel.PESAPAL_USD_CARD.notesUnavailable':
+      'Temporarily unavailable: Pesapal card payments are paused for now. Historical payment records remain preserved.',
     'landing.channel.MPESA_DRC_USD.label': 'Vodacom M-Pesa DRC (USD)',
     'landing.channel.MPESA_DRC_USD.notes':
       'UNVERIFIED / NOT ACTIVATED: Direct Mobile Money aggregator approval and live USD settlement verification required.',
@@ -278,9 +298,13 @@ export const LANDING_LOCALE: Record<SupportedLanguage, Record<string, string>> =
     'landing.faq1.q': 'How do members qualify to claim USD-funded tasks on AURUM?',
     'landing.faq1.a':
       'Create a member account, complete your profile and KYC verification, and activate a USD membership tier (via spendable wallet balance or Pesapal card checkout) to claim live funded tasks backed by client escrow or AURUM reserves.',
+    'landing.faq1.aWalletOnly':
+      'Create a member account, complete your profile and KYC verification, and activate a USD membership tier using your spendable wallet balance to claim live funded tasks (Pesapal card checkout is temporarily unavailable).',
     'landing.faq2.q': 'Which DRC payment channels are operational today vs pending gateway approval?',
     'landing.faq2.a':
       'Pesapal v3 USD cards and the audited Kinshasa USD manual treasury settlement queue are operational. Vodacom M-Pesa DRC, Orange Money DRC, Airtel Money DRC, and Pesapal CDF remain honestly labeled Pending Gateway Approval / disabled for USD-only operations.',
+    'landing.faq2.aWalletOnly':
+      'The audited Kinshasa USD manual treasury settlement queue and Wallet Balance membership checkout are operational. Pesapal card checkout is temporarily unavailable, and DRC Mobile Money rails remain pending gateway approval.',
     'landing.faq3.q': 'How are USD operations kept separate from historical CDF / RWF records?',
     'landing.faq3.a':
       'All new financial operations—memberships, deposits, task budgets, referrals, and withdrawals—enforce USD only. Historical CDF and RWF records remain preserved read-only for audit without silent conversion or commingling.',

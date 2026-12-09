@@ -111,7 +111,7 @@ export const AdminWalletsTab: React.FC<AdminWalletsTabProps> = ({ currentUser, o
     };
   }, []);
 
-  // Dual Approval Queue
+  // Wallet Approval Queue
   const [adjustments, setAdjustments] = useState<WalletAdjustmentRequest[]>([]);
   const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
 
@@ -603,7 +603,6 @@ export const AdminWalletsTab: React.FC<AdminWalletsTabProps> = ({ currentUser, o
             <span className="font-mono text-slate-300">
               {t('adminWallets.frozenSummary', {
                 frozen: overview.frozenWalletsCount,
-                threshold: formatMoney(overview.dualApprovalThresholdUsdCents || overview.dualApprovalThresholdRwf || 5000, 'USD'),
               })}
             </span>
           </div>
@@ -1319,7 +1318,7 @@ export const AdminWalletsTab: React.FC<AdminWalletsTabProps> = ({ currentUser, o
         </div>
       )}
 
-      {/* VIEW 2: DUAL-APPROVAL QUEUE */}
+      {/* VIEW 2: WALLET APPROVAL QUEUE */}
       {subTab === 'APPROVALS' && (
         <div className="p-6 rounded-2xl bg-[#101827] border border-slate-800 space-y-4">
           <div className="flex items-center justify-between">
@@ -1355,9 +1354,11 @@ export const AdminWalletsTab: React.FC<AdminWalletsTabProps> = ({ currentUser, o
                       <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 text-[10px] font-bold">
                         {tStatus(r.action_type)}
                       </span>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-amber-200 border border-amber-500/30">
-                        {t('adminWallets.adjBadgeDual')}
-                      </span>
+                      {!isManualCredit && (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-amber-200 border border-amber-500/30">
+                          {t('adminWallets.adjBadgeDual')}
+                        </span>
+                      )}
                       {requiresSuperAdmin && (
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-200 border border-amber-500/40">
                           {t('adminWallets.adjBadgeSuperAdminOnly')}
@@ -1391,7 +1392,7 @@ export const AdminWalletsTab: React.FC<AdminWalletsTabProps> = ({ currentUser, o
                     </div>
                     {r.status === 'PENDING_APPROVAL' && isManualCredit && !isBeneficiary && !isRequesterSelfLocked && !isMissingSuperAdminRole && (
                       <div className="text-[11px] text-amber-300">
-                        {t('adminWallets.superAdminCreditDualCanApproveNote')}
+                        {t('adminWallets.superAdminCreditCanApproveNote')}
                       </div>
                     )}
                   </div>
@@ -1408,7 +1409,7 @@ export const AdminWalletsTab: React.FC<AdminWalletsTabProps> = ({ currentUser, o
                         </span>
                       ) : isRequesterSelfLocked ? (
                         <span className="px-3 py-2 rounded-lg bg-red-950/60 border border-red-800 text-red-200 text-[11px] font-semibold">
-                          {t('adminWallets.dualLockSelf')}
+                          {isManualCredit ? t('adminWallets.superAdminSelfLock') : t('adminWallets.dualLockSelf')}
                         </span>
                       ) : (
                         <>

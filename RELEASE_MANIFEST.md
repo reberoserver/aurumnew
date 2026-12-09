@@ -2,40 +2,43 @@
 
 - **Release Version:** `v1.3.6`
 - **Previous Version:** `v1.3.5`
-- **Release Date:** `2026-11-29`
-- **Latest Schema Migration:** `2026.11.29_v26_wallet_credit_approval_mode` (`V1–V26`)
+- **Release Date:** `2026-12-09`
+- **Latest Schema Migration:** `2026.12.08_v27_remove_wallet_credit_approval_mode` (`V1–V27`)
 - **Required Verified Database Version:** `MariaDB 11.4.13`
-- **Verification Mode Used:** `NOT_EXECUTED` (for V26 live MariaDB verification)
+- **Verification Mode Used:** `NOT_EXECUTED` (for V26/V27 live MariaDB verification)
 - **Build Status:** PASSED (`vite build` + `esbuild --platform=node --target=node20 --format=cjs`)
 - **Lint Status:** PASSED (`tsc --noEmit`)
 - **Test Results:**
-  - Main Suite (`npm test`): PARTIAL (`338/339` passed, `0` failed, `1` NOT_EXECUTED [`TEST-163`], `isolated=true`)
-  - Manual Credit Approval Mode (`npm run test:credit-approval-mode`): PASSED (`6/6` CAM subtests passed, `0` failed)
+  - Main Suite (`npm test`): PARTIAL (`344/345` passed, `0` failed, `1` NOT_EXECUTED [`TEST-163`], `isolated=true`, includes `TD-01`..`TD-06`)
+  - Manual Credit Approval Policy (`npm run test:credit-approval-mode`): PASSED (`7/7` CAP subtests passed, `0` failed)
   - Fresh Install Migration (`npm run test:fresh-install`): PASSED (`6/6` passed, `0` failed)
   - Release Gate (`npm run test:release-gate`): PASSED (`18/18` passed, `0` failed)
   - Staging Compatibility (`npm run test:staging-compat`): PASSED (`5/5` passed, `0` failed)
   - Runtime Config (`npm run test:runtime-config`): PASSED (`18/18` passed, `0` failed)
   - Wallet Security Audit (`npm run test:wallet-audit`): PASSED (`7/7` AUDIT subtests passed, `0` failed)
-- **Live MariaDB 11.4.13 Verification (V26 `2026.11.29_v26_wallet_credit_approval_mode` & `TEST-163`):** `NOT_EXECUTED` (`AURUM_MARIADB_TEST_HOST` is not configured in this environment; prior `2026-11-27` verification on `11.4.13-MariaDB-deb12` covered `V1–V25` only and does not certify `V26`).
+- **Live MariaDB 11.4.13 Verification (V27 `2026.12.08_v27_remove_wallet_credit_approval_mode` & `TEST-163`):** `NOT_EXECUTED` (`AURUM_MARIADB_TEST_HOST` is not configured in this environment; prior `2026-11-27` verification on `11.4.13-MariaDB-deb12` covered `V1–V25` only and does not certify `V26/V27`).
 
 ## Summary of Changes
-AURUM v1.3.6 (V26 — `2026.11.29_v26_wallet_credit_approval_mode`): Adds Super Admin-only persistent `WALLET_CREDIT_APPROVAL_MODE` governance (`SINGLE` or `DUAL`, defaulting to `DUAL`) exclusively for queued `MANUAL_CREDIT` adjustments above `WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS`, preserving separation of duties (initiating administrator and wallet beneficiary cannot self-approve or self-reject in either `SINGLE` or `DUAL` mode), creation-time `requires_dual_approval` snapshots on pending requests, and independent governance for manual debits, withdrawals, compensating reversals (`WALLET_REVERSAL_REQUIRES_DUAL_APPROVAL`), and company funding, built atop V25 wallet hardening and idempotency proof.
+AURUM v1.3.6 (V27 — `2026.12.08_v27_remove_wallet_credit_approval_mode` + temporary reversible disablement of Pesapal payments & Google OAuth login):
+- Temporarily disables Pesapal checkout/deposit UI controls and blocks customer/webhook/callback initiation (`503 PESAPAL_TEMPORARILY_UNAVAILABLE` / safe `TEMPORARILY_UNAVAILABLE` redirect) while keeping historical payment/deposit records, WALLET subscription checkout, manual USD client deposit settlement, and preserved Pesapal code intact (`PESAPAL_ENABLED=false` default).
+- Temporarily hides Google login UI controls and blocks Google OAuth initiation/callback (`503 GOOGLE_LOGIN_TEMPORARILY_UNAVAILABLE`) without requiring `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` at startup while preserving email/password auth, password reset, existing Google/hybrid user rows, and OAuth code (`GOOGLE_OAUTH_ENABLED=false` default).
+- Preserves complete removal of `WALLET_CREDIT_APPROVAL_MODE` (`SINGLE`/`DUAL`): every `MANUAL_CREDIT` regardless of amount queues unconditionally for active Super Administrator approval/rejection only.
 
 ## Core Runtime & Modified Source Areas
 - Authoritative versioning & metadata: `package.json`, `package-lock.json`, `src/version.ts`, `release-metadata.json`, `CHANGELOG.md`
 - DRC Market Config & Trilingual i18n (FR / EN / LN): `src/config/market.ts`, `src/i18n/LanguageContext.tsx`, `src/i18n/translations.ts`, `src/i18n/locales/*.ts`, `src/server/i18n.ts`
-- Server, RBAC, Referrals, Wallets & Database: `server.ts`, `src/server/routes.ts`, `src/server/referralService.ts`, `src/server/rbacService.ts`, `src/server/rbacCatalog.ts`, `src/server/businessDirectoryService.ts`, `src/server/companyFundingService.ts`, `src/server/walletService.ts`, `src/server/idempotency.ts`, `src/server/db.ts`, `src/server/dbMysql.ts`, `src/server/mariadbTestPolicy.ts`, `src/server/mariadb025Verifier.ts`, `scripts/verifyMariadb025Hardening.ts`, `src/server/seed.ts`, `src/server/tests.ts`, `src/server/rbacTests.ts`, `src/server/bilingualTests.ts`, `src/server/walletCreditApprovalMode.test.ts`
+- Server, RBAC, Referrals, Wallets & Database: `server.ts`, `src/server/routes.ts`, `src/server/pesapalAdapter.ts`, `src/server/googleAuthService.ts`, `src/server/clientService.ts`, `src/server/referralService.ts`, `src/server/rbacService.ts`, `src/server/rbacCatalog.ts`, `src/server/businessDirectoryService.ts`, `src/server/companyFundingService.ts`, `src/server/walletService.ts`, `src/server/idempotency.ts`, `src/server/db.ts`, `src/server/dbMysql.ts`, `src/server/mariadbTestPolicy.ts`, `src/server/mariadb025Verifier.ts`, `scripts/verifyMariadb025Hardening.ts`, `src/server/seed.ts`, `src/server/tests.ts`, `src/server/rbacTests.ts`, `src/server/bilingualTests.ts`, `src/server/walletCreditApprovalMode.test.ts`
 - Frontend & Admin Governance: `src/App.tsx`, `src/api.ts`, `src/types.ts`, `src/hooks/usePermissions.ts`, `src/components/rbac/PermissionGate.tsx`, `src/components/AdminSidebarConfig.ts`, `src/components/AdminRolesPermissionsTab.tsx`, `src/components/AdminDashboard.tsx`, `src/components/AdminReferralsTab.tsx`, `src/components/ReferralDashboardSection.tsx`, `src/components/AuthModal.tsx`, `src/components/Navbar.tsx`, `src/components/PublicLanding.tsx`, `src/components/BusinessDirectorySection.tsx`, `src/components/MemberDashboard.tsx`, `src/components/MemberWalletSection.tsx`, `src/components/ClientDashboard.tsx`, `src/components/AdminDirectoryTab.tsx`, `src/components/AdminWalletsTab.tsx`
-- Database Migrations, Pre-Migration Audit & Docs: `db/migrations/011_*.sql` through `db/migrations/026_*.sql`, `db/pre_migration_022_report.sql`, `db/MIGRATION_CHECKSUMS.sha256`, `db/MIGRATION_README.txt`, `DEPLOYMENT_CPANEL.md`
+- Database Migrations, Pre-Migration Audit & Docs: `db/migrations/011_*.sql` through `db/migrations/027_*.sql`, `db/pre_migration_022_report.sql`, `db/MIGRATION_CHECKSUMS.sha256`, `db/MIGRATION_README.txt`, `DEPLOYMENT_CPANEL.md`
 
 ## Release Packages & Checksums
 | Package Filename | Status | Notes |
 | --- | --- | --- |
-| `aurum-cpanel-release-v1.3.6.zip` | `NOT_PACKAGED_FOR_V26` | V26 release archive not built; run `npm run release` after live MariaDB 11.4.13 verification |
-| `aurum-development-complete-v1.3.6.zip` | `NOT_PACKAGED_FOR_V26` | V26 release archive not built; run `npm run release` after live MariaDB 11.4.13 verification |
-| `aurum-db-migrations-v1.3.6.zip` | `NOT_PACKAGED_FOR_V26` | V26 release archive not built; run `npm run release` after live MariaDB 11.4.13 verification |
+| `aurum-cpanel-release-v1.3.6.zip` | `PACKAGED_SQLITE_VERIFIED` | Built for Node 20 (`dist/`, `dist-server/server.cjs`, `db/`, `app.js`, `migrate.js`, `package.json`, `package-lock.json`); see `releases/v1.3.6/CHECKSUMS.sha256` |
+| `aurum-development-complete-v1.3.6.zip` | `PACKAGED_SQLITE_VERIFIED` | Complete source & test suite archive; see `releases/v1.3.6/CHECKSUMS.sha256` |
+| `aurum-db-migrations-v1.3.6.zip` | `PACKAGED_SQLITE_VERIFIED` | SQL migrations `V1–V27` & checksum manifest; see `releases/v1.3.6/CHECKSUMS.sha256` |
 
-## Database Migration Checksums (V1–V26)
+## Database Migration Checksums (V1–V27)
 | SQL File | SHA-256 Checksum |
 | --- | --- |
 | `db/mysql_migration.sql` | `2ccfb5532c5cc9b202f17d2058282fa3ae117b62f12362c9e512b639667a3bd2` |
@@ -64,6 +67,7 @@ AURUM v1.3.6 (V26 — `2026.11.29_v26_wallet_credit_approval_mode`): Adds Super 
 | `db/migrations/024_clean_usd_referral_schema.sql` | `9ade1c14811ef76aff728fcd0425d00e332c4b75385e4a6525ff21843119a859` |
 | `db/migrations/025_wallet_hardening_idempotency_and_reversal_proof.sql` | `1d994ff873bae95cc6ff141553320a134b9861fa70837e79c673ded8a1ba0d34` |
 | `db/migrations/026_wallet_credit_approval_mode.sql` | `7177cea786f05b51a2a36ac7da4d040b2ec34f346c2fb776528e4aebea18962b` |
+| `db/migrations/027_remove_wallet_credit_approval_mode.sql` | `b7f8435adc169baa87018ff4e7ed7c5a10c854c5c6f46482358e7dc07cf58553` |
 
 ## Deployment Instructions (Staging / Authorized Production Window)
 1. Back up the MariaDB database (`mysqldump --single-transaction --routines --triggers`) and preserve existing `.env` and `uploads/deposit-evidence/`.
@@ -72,7 +76,7 @@ AURUM v1.3.6 (V26 — `2026.11.29_v26_wallet_credit_approval_mode`): Adds Super 
 4. Extract the verified release package built after live MariaDB verification and copy `dist/`, `dist-server/`, `db/`, `app.js`, `migrate.js`, `package.json`, `package-lock.json`, `DEPLOYMENT_CPANEL.md`, `release-metadata.json`, `RELEASE_MANIFEST.md`, and `CHANGELOG.md` (never delete `uploads/`).
 5. Activate Node.js 20 virtualenv and run `npm ci --omit=dev`.
 6. Run `node migrate.js --status` and `node migrate.js --dry-run` (read-only), then `node migrate.js --apply` during the maintenance window.
-7. Start the Node.js application and verify `/api/health` returns `"version":"1.3.6"` and `"latestMigration":"2026.11.29_v26_wallet_credit_approval_mode"`.
+7. Start the Node.js application and verify `/api/health` returns `"version":"1.3.6"` and `"latestMigration":"2026.12.08_v27_remove_wallet_credit_approval_mode"`.
 
 ## Rollback Instructions
 1. Stop the Node.js application in cPanel.
@@ -81,7 +85,7 @@ AURUM v1.3.6 (V26 — `2026.11.29_v26_wallet_credit_approval_mode`): Adds Super 
 4. Restart the application in cPanel.
 
 ## Known Limitations & Operational Prerequisites
-- **Live MariaDB 11.4.13 verification (`TEST-163` and Migration 026 execution) was `NOT_EXECUTED`** for `2026.11.29_v26_wallet_credit_approval_mode` (`AURUM_MARIADB_TEST_HOST` was not configured in this environment). Only static DDL/SQLite parity, mocked MariaDB 11.4 plan/fresh/upgrade/interrupted-resume checks, SHA-256 checksum verification (26/26 OK), `tsc --noEmit`, production build, and isolated SQLite tests executed here. Live execution on MariaDB 11.4.13 and running `db/pre_migration_022_report.sql` remain mandatory prerequisites before staging or production deployment.
+- **Live MariaDB 11.4.13 verification (`TEST-163` and Migrations 026–027 execution) was `NOT_EXECUTED`** for `2026.12.08_v27_remove_wallet_credit_approval_mode` (`AURUM_MARIADB_TEST_HOST` was not configured in this environment). Only static DDL/SQLite parity, mocked MariaDB 11.4 plan/fresh/upgrade/interrupted-resume checks, SHA-256 checksum verification (27/27 OK), `tsc --noEmit`, production build, and isolated SQLite tests executed here. Live execution on MariaDB 11.4.13 and running `db/pre_migration_022_report.sql` remain mandatory prerequisites before staging or production deployment.
 - Historical CDF/RWF records, legacy campaign `ref_camp_default`, and any `UNKNOWN`/`REQUIRES_REVIEW`/`CONFLICT_REQUIRES_REVIEW` historical referral records remain preserved untouched and fail closed on new USD approval/disbursement actions until reconciled manually.
 - Demo marketplace, demo navigation, demo accounts, and `ROLE_DEMO_ADMIN` are permanently removed/deactivated (Migrations 021–022).
 - Company Funding 3-way separation of duties requires at least **3 distinct active** `ROLE_FINANCE_ADMIN` / `ROLE_SUPER_ADMIN` accounts in production.

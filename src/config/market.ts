@@ -17,6 +17,7 @@ export type PaymentChannelOperationalStatus =
   | 'VERIFIED_LIVE'
   | 'PENDING_LIVE_USD_VERIFICATION'
   | 'PENDING_GATEWAY_APPROVAL'
+  | 'TEMPORARILY_UNAVAILABLE'
   | 'MANUAL_TREASURY_ONLY'
   | 'HISTORICAL_READ_ONLY';
 
@@ -73,18 +74,26 @@ export const MARKET_CONFIG = {
 } as const;
 
 export function getPaymentCompatibilityAudit(options?: {
+  pesapalEnabled?: boolean;
   pesapalLiveUsdVerified?: boolean;
 }): PaymentChannelAuditItem[] {
-  const pesapalLiveVerified = Boolean(options?.pesapalLiveUsdVerified);
+  const pesapalEnabled = options?.pesapalEnabled === true;
+  const pesapalLiveVerified = pesapalEnabled && Boolean(options?.pesapalLiveUsdVerified);
   return [
     {
       id: 'PESAPAL_USD_CARD',
       label: 'Pesapal v3 — Visa / Mastercard (USD)',
       currency: 'USD',
-      status: pesapalLiveVerified ? 'VERIFIED_LIVE' : 'PENDING_LIVE_USD_VERIFICATION',
-      notes: pesapalLiveVerified
-        ? 'Live USD production transactions and settlements verified on Pesapal v3.'
-        : 'UNVERIFIED IN LIVE PRODUCTION: Pesapal v3 is configured in USD, but live production USD transactions and settlements have not yet been verified.',
+      status: !pesapalEnabled
+        ? 'TEMPORARILY_UNAVAILABLE'
+        : pesapalLiveVerified
+          ? 'VERIFIED_LIVE'
+          : 'PENDING_LIVE_USD_VERIFICATION',
+      notes: !pesapalEnabled
+        ? 'TEMPORARILY UNAVAILABLE: Pesapal card checkout and deposit payments are temporarily disabled. Existing payment history remains preserved.'
+        : pesapalLiveVerified
+          ? 'Live USD production transactions and settlements verified on Pesapal v3.'
+          : 'UNVERIFIED IN LIVE PRODUCTION: Pesapal v3 is configured in USD, but live production USD transactions and settlements have not yet been verified.',
     },
     {
       id: 'MPESA_DRC_USD',

@@ -22,7 +22,7 @@ import {
   logAudit,
   toSqlDateTime,
 } from './db.ts';
-import { pesapalAdapter } from './pesapalAdapter.ts';
+import { isPesapalEnabled, pesapalAdapter } from './pesapalAdapter.ts';
 import { getFailClosedSecurityFlags } from './runtimeConfig.ts';
 import { MARKET_CONFIG, resolveCountryIso2, assertOperationalCurrency, formatCurrency, isOperationalCurrency } from '../config/market.ts';
 import {
@@ -582,6 +582,12 @@ async function executePesapalClientDepositConfirmation(
   merchantRef?: string,
   options?: { expectedUserId?: string; expectedClientId?: string }
 ): Promise<ClientDepositConfirmationResult> {
+  if (!isPesapalEnabled()) {
+    throw Object.assign(new Error('Pesapal payment gateway is temporarily unavailable.'), {
+      statusCode: 503,
+      code: 'PESAPAL_TEMPORARILY_UNAVAILABLE',
+    });
+  }
   const trackingKey = String(orderTrackingId || '').trim();
   const providedMerchantRef = merchantRef ? String(merchantRef).trim() : '';
   const statusData = await pesapalAdapter.getTransactionStatus(trackingKey);
@@ -1498,6 +1504,13 @@ export function createClientRouter(deps: ClientRouterDeps): express.Router {
         });
       }
 
+      if (!isPesapalEnabled()) {
+        return res.status(503).json({
+          error: 'Pesapal card deposits are temporarily unavailable. Please contact AURUM finance for manual prepaid funding.',
+          code: 'PESAPAL_TEMPORARILY_UNAVAILABLE',
+        });
+      }
+
       let idempRaw: string;
       try {
         idempRaw = resolveRequestIdempotencyKey({
@@ -1804,6 +1817,14 @@ export function createClientRouter(deps: ClientRouterDeps): express.Router {
     const client = (req as any).clientRecord;
     if (Number(client?.is_demo) === 1 || req.user?.isDemo) {
       return res.status(403).json({ error: 'Demo business client accounts cannot query live PesaPal deposit verification.' });
+    }
+    if (!isPesapalEnabled()) {
+      return res.status(503).json({
+        error: 'Pesapal deposit verification is temporarily unavailable.',
+        code: 'PESAPAL_TEMPORARILY_UNAVAILABLE',
+        verified: false,
+        depositCredited: false,
+      });
     }
     const orderTrackingId = String(req.query.orderTrackingId || req.query.OrderTrackingId || '').trim();
     const merchantRef = (req.query.merchantReference || req.query.OrderMerchantReference) as string | undefined;

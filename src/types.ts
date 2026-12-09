@@ -1348,9 +1348,11 @@ export interface BusinessDirectoryQueryResponse {
 }
 
 export interface PesapalGatewayStatus {
+  enabled?: boolean;
   mode: 'test' | 'sandbox' | 'live' | string;
-  modeLabel: 'TEST' | 'SANDBOX' | 'LIVE' | string;
+  modeLabel: 'DISABLED' | 'TEST' | 'SANDBOX' | 'LIVE' | string;
   operationalStatus:
+    | 'TEMPORARILY_UNAVAILABLE'
     | 'VERIFIED_LIVE'
     | 'PENDING_LIVE_USD_VERIFICATION'
     | 'MISSING_LIVE_CREDENTIALS'
@@ -1364,6 +1366,10 @@ export interface PesapalGatewayStatus {
   supportedCurrency: 'USD';
   collectionOnly: boolean;
   supportsDisbursements: boolean;
+  supportedChannels?: string[];
+  notes?: string;
+  callbackUrl?: string;
+  environment?: string;
 }
 
 export interface PaymentCompatibilityEntry {

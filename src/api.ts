@@ -190,7 +190,9 @@ export const api = {
   async getSystemFeatures(): Promise<{
     isProduction: boolean;
     googleAuthEnabled?: boolean;
+    pesapalEnabled?: boolean;
     pesapalGateway?: PesapalGatewayStatus;
+    subscriptionPaymentMode?: string;
     market?: any;
     paymentCompatibility?: PaymentCompatibilityEntry[];
     payoutDay: string;
@@ -702,17 +704,6 @@ export const api = {
 
   async getFraudFlags(): Promise<{ flags: FraudFlag[] }> {
     return request('/api/admin/fraud-flags');
-  },
-
-  async getSettings(): Promise<{ settings: any[] }> {
-    return request('/api/admin/settings');
-  },
-
-  async updateSetting(settingKey: string, settingValue: any): Promise<any> {
-    return request('/api/admin/settings', {
-      method: 'PATCH',
-      body: JSON.stringify({ settingKey, settingValue }),
-    });
   },
 
   // Automated Tests

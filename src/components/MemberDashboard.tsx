@@ -59,6 +59,7 @@ interface MemberDashboardProps {
   user: User;
   wallet: Wallet | null;
   plans: MembershipPlan[];
+  pesapalEnabled?: boolean;
   onRefreshUser: () => void;
   onOpenLegal: (topic: string) => void;
 }
@@ -67,6 +68,7 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
   user,
   wallet,
   plans,
+  pesapalEnabled = false,
   onRefreshUser,
   onOpenLegal,
 }) => {
@@ -297,6 +299,10 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
   };
 
   const handleSubscribe = async (planId: string, paymentMethod: 'CARD' | 'WALLET' = 'CARD') => {
+    if (paymentMethod === 'CARD' && !pesapalEnabled) {
+      setMessage({ type: 'error', text: t('member.plans.pesapalUnavailableDesc') });
+      return;
+    }
     if (subscribingLockRef.current) return;
     subscribingLockRef.current = true;
     setSubscribing(true);
@@ -1490,7 +1496,7 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
                       <span className="text-xs text-amber-400">USD / mo</span>
                     </div>
                     <div className="text-[11px] font-mono text-slate-400 space-y-0.5">
-                      <div>{t('member.plans.usdBilled')}</div>
+                      <div>{t(pesapalEnabled ? 'member.plans.usdBilled' : 'member.plans.usdBilledOnly')}</div>
                       <div className="text-emerald-300 font-semibold">
                         {t('member.plans.walletLabel')} {formatMoney(usdPriceCents, 'USD')}
                       </div>
@@ -1535,15 +1541,24 @@ export const MemberDashboard: React.FC<MemberDashboardProps> = ({
                                       amount: formatMoney(usdPriceCents, 'USD'),
                                     })}
                         </button>
-                        <button
-                          onClick={() => handleSubscribe(p.id, 'CARD')}
-                          disabled={subscribing}
-                          className="w-full py-2.5 text-xs font-bold text-amber-950 bg-gradient-to-r from-[#e7c985] to-[#d6b36a] hover:from-[#d6b36a] rounded-xl shadow-sm transition-all disabled:opacity-50"
-                        >
-                          {subscribingTarget === `${p.id}:CARD`
-                            ? t('member.plans.pesapalConnecting')
-                            : t('member.plans.pesapalCardBtn', { name: p.name })}
-                        </button>
+                        {pesapalEnabled ? (
+                          <button
+                            onClick={() => handleSubscribe(p.id, 'CARD')}
+                            disabled={subscribing}
+                            className="w-full py-2.5 text-xs font-bold text-amber-950 bg-gradient-to-r from-[#e7c985] to-[#d6b36a] hover:from-[#d6b36a] rounded-xl shadow-sm transition-all disabled:opacity-50"
+                          >
+                            {subscribingTarget === `${p.id}:CARD`
+                              ? t('member.plans.pesapalConnecting')
+                              : t('member.plans.pesapalCardBtn', { name: p.name })}
+                          </button>
+                        ) : (
+                          <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] text-slate-400 leading-snug">
+                            <span className="font-semibold text-amber-300 block">
+                              {t('member.plans.pesapalUnavailableTitle')}
+                            </span>
+                            {t('member.plans.pesapalUnavailableDesc')}
+                          </div>
+                        )}
                       </>
                     )}
                   </div>

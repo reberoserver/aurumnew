@@ -1,21 +1,27 @@
 {
   "version": "1.3.6",
   "previousVersion": "1.3.5",
-  "releaseDate": "2026-11-29",
-  "latestMigration": "2026.11.29_v26_wallet_credit_approval_mode",
-  "summary": "AURUM v1.3.6 (V26): Super Admin WALLET_CREDIT_APPROVAL_MODE (SINGLE/DUAL, default DUAL) exclusively for queued MANUAL_CREDIT requests above threshold with strict requester and beneficiary self-approval prevention, Migration 026 (INSERT IGNORE), and V25 wallet hardening.",
+  "releaseDate": "2026-12-09",
+  "latestMigration": "2026.12.08_v27_remove_wallet_credit_approval_mode",
+  "summary": "AURUM v1.3.6 (V27 + Temporary Disablement): Removes obsolete WALLET_CREDIT_APPROVAL_MODE (SINGLE/DUAL) UI/API/settings, unconditionally queues every MANUAL_CREDIT for active Super Admin approval/rejection only, and temporarily disables Pesapal payments and Google OAuth login default-off without deleting implementations or historical records.",
   "buildStatus": "PASSED",
   "lintStatus": "PASSED",
   "testSummary": {
     "gateStatus": "PARTIAL_NOT_EXECUTED_MARIADB",
-    "total": 339,
-    "passed": 338,
+    "total": 345,
+    "passed": 344,
     "failed": 0,
     "notExecuted": 1,
     "isolationVerified": true,
-    "creditApprovalModeSummary": {
+    "temporaryDisablementSummary": {
       "total": 6,
       "passed": 6,
+      "failed": 0,
+      "skipped": 0
+    },
+    "creditApprovalPolicySummary": {
+      "total": 7,
+      "passed": 7,
       "failed": 0,
       "skipped": 0
     },
@@ -52,15 +58,15 @@
     "liveMariaDbStatus": "NOT_EXECUTED",
     "liveMariaDbVerified": false,
     "liveMariaDbVersion": null,
-    "liveMariaDbMessage": "NOT_EXECUTED for V26 (2026.11.29_v26_wallet_credit_approval_mode): AURUM_MARIADB_TEST_HOST not configured in this environment. Only static SQLite/mocked-MariaDB plan checks and 26/26 SHA-256 migration checksum verification ran. Prior 2026-11-27 11.4.13-MariaDB-deb12 run covered V1-V25 only.",
+    "liveMariaDbMessage": "NOT_EXECUTED for V27 (2026.12.08_v27_remove_wallet_credit_approval_mode): AURUM_MARIADB_TEST_HOST not configured in this environment. Static/SQLite/mocked-MariaDB checks (344/345 passed including TD-01..TD-06) and 27/27 SHA-256 migration checksum verification ran. Prior 2026-11-27 11.4.13-MariaDB-deb12 run covered V1-V25 only.",
     "verificationMode": "NOT_EXECUTED",
     "modeLabel": "NOT_EXECUTED (Live MariaDB 11.4.13 test credentials not configured)",
-    "migration026Verification": {
+    "migration027Verification": {
       "overallStatus": "NOT_EXECUTED",
-      "targetMigration": "2026.11.29_v26_wallet_credit_approval_mode",
+      "targetMigration": "2026.12.08_v27_remove_wallet_credit_approval_mode",
       "staticSqlAndMockedRunnerVerified": true,
       "checksumManifestVerified": true,
-      "checksumCount": 26
+      "checksumCount": 27
     },
     "priorV25MariaDbReference": {
       "overallStatus": "PASSED",
@@ -70,11 +76,11 @@
       "executedAt": "2026-11-27T18:36:04.962Z",
       "coversV26": false
     },
-    "timestamp": "2026-11-29T22:26:10.820Z"
+    "timestamp": "2026-12-09T09:32:00.000Z"
   },
   "packages": {
-    "status": "NOT_PACKAGED_FOR_V26",
-    "note": "V26 release ZIP packages have not been generated pending live MariaDB 11.4.13 verification.",
+    "status": "PACKAGED_SQLITE_VERIFIED",
+    "note": "Packaged for Node 20 cPanel upload after TypeScript lint, production Vite+esbuild build, 27/27 migration checksum verification, and 344/345 automated tests (TEST-163 MariaDB NOT_EXECUTED in container).",
     "cpanel": {
       "fileName": "aurum-cpanel-release-v1.3.6.zip"
     },

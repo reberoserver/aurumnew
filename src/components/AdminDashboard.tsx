@@ -881,9 +881,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onRefresh 
                                     : 'bg-slate-900 text-amber-300 border-amber-800/70'
                                 }`}
                               >
-                                {overview.pesapalGateway?.liveUsdVerified
-                                  ? 'LIVE USD VERIFIED'
-                                  : t('landing.paymentPendingLiveUsd')}
+                                {overview.pesapalGateway?.operationalStatus === 'TEMPORARILY_UNAVAILABLE'
+                                  ? t('landing.paymentTemporarilyUnavailable')
+                                  : overview.pesapalGateway?.liveUsdVerified
+                                    ? 'LIVE USD VERIFIED'
+                                    : t('landing.paymentPendingLiveUsd')}
                               </span>
                             </div>
                           </div>
@@ -895,15 +897,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ user, onRefresh 
                               {t('admin.overview.pesapalCallback', { url: overview.pesapalGateway?.callbackUrl || '/api/payments/pesapal/callback' })}
                             </div>
                             <strong className="text-slate-300 block pt-1">{t('admin.overview.pesapalChannelsTitle')}</strong>
-                            {(overview.pesapalGateway?.supportedChannels || [
-                              t('admin.overview.pesapalChannelCard'),
-                              t('admin.overview.pesapalChannelHosted'),
-                            ]).map((ch: string, idx: number) => (
-                              <div key={idx} className="flex items-center gap-1.5">
-                                <span className="text-amber-400">·</span>
-                                <span>{ch}</span>
-                              </div>
-                            ))}
+                            {Array.isArray(overview.pesapalGateway?.supportedChannels) ? (
+                              overview.pesapalGateway.supportedChannels.length > 0 ? (
+                                overview.pesapalGateway.supportedChannels.map((ch: string, idx: number) => (
+                                  <div key={idx} className="flex items-center gap-1.5">
+                                    <span className="text-amber-400">·</span>
+                                    <span>{ch}</span>
+                                  </div>
+                                ))
+                              ) : (
+                                <div className="flex items-center gap-1.5 text-slate-400">
+                                  <span className="text-amber-400">·</span>
+                                  <span>{t('admin.overview.pesapalDisabledChannels')}</span>
+                                </div>
+                              )
+                            ) : (
+                              [
+                                t('admin.overview.pesapalChannelCard'),
+                                t('admin.overview.pesapalChannelHosted'),
+                              ].map((ch: string, idx: number) => (
+                                <div key={idx} className="flex items-center gap-1.5">
+                                  <span className="text-amber-400">·</span>
+                                  <span>{ch}</span>
+                                </div>
+                              ))
+                            )}
                             <div className="flex items-center gap-1.5">
                               <span className="text-amber-400">·</span>
                               <span>

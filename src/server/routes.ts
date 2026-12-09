@@ -10,7 +10,7 @@ import {
   verifyWalletLedgerInvariants,
   toSqlDateTime,
 } from './db.ts';
-import { pesapalAdapter } from './pesapalAdapter.ts';
+import { isPesapalEnabled, pesapalAdapter } from './pesapalAdapter.ts';
 import { getFailClosedSecurityFlags } from './runtimeConfig.ts';
 import { runAutomatedTestSuite } from './tests.ts';
 import {
@@ -38,6 +38,7 @@ import {
   releaseCompanyTaskBudgetInTrx,
 } from './companyFundingService.ts';
 import {
+  isGoogleLoginEnabled,
   getGoogleOAuthConfig,
   createGoogleAuthorizationUrl,
   consumePendingGoogleState,
@@ -230,6 +231,12 @@ async function executePesapalTransactionConfirmation(
   merchantRef?: string,
   options?: { expectedUserId?: string }
 ): Promise<PesapalConfirmationResult> {
+  if (!isPesapalEnabled()) {
+    throw Object.assign(new Error('Pesapal card payments are temporarily unavailable.'), {
+      statusCode: 503,
+      code: 'PESAPAL_TEMPORARILY_UNAVAILABLE',
+    });
+  }
   const trackingKey = String(orderTrackingId || '').trim();
   const providedMerchantRef = merchantRef ? String(merchantRef).trim() : '';
   const statusData = await pesapalAdapter.getTransactionStatus(trackingKey);
@@ -921,7 +928,9 @@ apiRouter.use(
 apiRouter.get('/system/features', async (req: Request, res: Response) => {
   try {
     const envFlags = getFailClosedSecurityFlags(process.env);
+    const googleEnabled = isGoogleLoginEnabled();
     const googleConfig = getGoogleOAuthConfig(resolveRequestOrigin(req));
+    const pesapalEnabled = isPesapalEnabled();
     const pesapalStatus = pesapalAdapter.getStatusInfo();
 
     res.json({
@@ -931,14 +940,15 @@ apiRouter.get('/system/features', async (req: Request, res: Response) => {
       isProduction: envFlags.isProduction,
       isStaging: envFlags.isStaging,
       environment: envFlags.aurumEnv,
-      googleAuthEnabled: googleConfig.configured,
+      googleAuthEnabled: googleEnabled && googleConfig.configured,
+      pesapalEnabled,
       database: {
         engine: db.engine,
         targetDriver: db.engine,
         isMysql: db.engine === 'mysql',
       },
       pesapalGateway: pesapalStatus,
-      subscriptionPaymentMode: 'PESAPAL',
+      subscriptionPaymentMode: pesapalEnabled ? 'PESAPAL' : 'WALLET',
       payoutDay: MARKET_CONFIG.payoutDay,
       currency: MARKET_CONFIG.primaryCurrency,
       primaryCurrency: MARKET_CONFIG.primaryCurrency,
@@ -953,6 +963,7 @@ apiRouter.get('/system/features', async (req: Request, res: Response) => {
       defaultLanguage: MARKET_CONFIG.defaultLanguage,
       supportedLanguages: MARKET_CONFIG.supportedLanguages,
       paymentCompatibility: getPaymentCompatibilityAudit({
+        pesapalEnabled,
         pesapalLiveUsdVerified: pesapalStatus.liveUsdVerified,
       }),
     });
@@ -1560,6 +1571,12 @@ apiRouter.patch('/auth/language', requireAuth, async (req: AuthRequest, res: Res
 // ----------------------------------------------------------------------------
 
 apiRouter.get('/auth/google/url', authRateLimiter, async (req: Request, res: Response) => {
+  if (!isGoogleLoginEnabled()) {
+    return res.status(503).json({
+      error: 'Google Sign-In is temporarily unavailable. Please sign in with your email and password.',
+      code: 'GOOGLE_LOGIN_TEMPORARILY_UNAVAILABLE',
+    });
+  }
   try {
     const rawIntent = String(req.query.intent || 'LOGIN').trim().toUpperCase();
     const intent: GoogleAuthIntent =
@@ -1617,6 +1634,13 @@ async function handleGoogleOAuthCallback(req: Request, res: Response) {
       })
     );
   };
+
+  if (!isGoogleLoginEnabled()) {
+    return sendErrorHtml(
+      503,
+      'Google Sign-In is temporarily unavailable. Please sign in with your email and password.'
+    );
+  }
 
   const oauthError = typeof req.query.error === 'string' ? req.query.error.trim() : '';
   const stateParam = typeof req.query.state === 'string' ? req.query.state.trim() : '';
@@ -2144,6 +2168,12 @@ apiRouter.post('/memberships/subscribe', requireAuth, requirePermission('member.
   }
 
   // Pesapal CARD checkout flow (USD only)
+  if (!isPesapalEnabled()) {
+    return res.status(503).json({
+      error: 'Pesapal card payments are temporarily unavailable. Please use Wallet Checkout or try again later.',
+      code: 'PESAPAL_TEMPORARILY_UNAVAILABLE',
+    });
+  }
   const subCurrency = 'USD';
   const billingCountryCode = String(user.profile?.country_code || MARKET_CONFIG.countryCode).trim().toUpperCase();
   const billingCity = user.profile?.city || MARKET_CONFIG.launchCity;
@@ -4818,6 +4848,7 @@ apiRouter.get('/admin/overview', requireAnyPermission(['dashboard.view', 'financ
     legacyCompanyFundsByCurrency: companyFundsByCurrency.filter((c) => !c.isOperational),
     pesapalGateway: pesapalStatus,
     paymentCompatibility: getPaymentCompatibilityAudit({
+      pesapalEnabled: isPesapalEnabled(),
       pesapalLiveUsdVerified: pesapalStatus.liveUsdVerified,
     }),
   });
@@ -4994,6 +5025,9 @@ apiRouter.get('/notifications', requireAuth, async (req: AuthRequest, res: Respo
 
 // Browser Redirect Callback URL from Pesapal Checkout
 apiRouter.get('/payments/pesapal/callback', async (req: Request, res: Response) => {
+  if (!isPesapalEnabled()) {
+    return res.redirect('/?payment_status=TEMPORARILY_UNAVAILABLE');
+  }
   const orderTrackingId = (req.query.OrderTrackingId || req.query.orderTrackingId) as string;
   const merchantRef = (req.query.OrderMerchantReference || req.query.orderMerchantReference) as string;
 
@@ -5038,14 +5072,25 @@ apiRouter.all('/webhooks/pesapal', async (req: Request, res: Response) => {
   const merchantRef = (req.query.OrderMerchantReference || req.body?.OrderMerchantReference || req.query.orderMerchantReference) as string;
   const notificationType = (req.query.OrderNotificationType || req.body?.OrderNotificationType) as string;
 
-  if (!orderTrackingId) {
-    return res.status(400).json({ error: 'Missing OrderTrackingId' });
-  }
-
   const isBrowserNavigation =
     req.method === 'GET' &&
     !notificationType &&
     String(req.headers.accept || '').includes('text/html');
+
+  if (!isPesapalEnabled()) {
+    if (isBrowserNavigation) {
+      return res.redirect('/?payment_status=TEMPORARILY_UNAVAILABLE');
+    }
+    return res.status(503).json({
+      error: 'Pesapal payment gateway is temporarily unavailable.',
+      code: 'PESAPAL_TEMPORARILY_UNAVAILABLE',
+      status: 503,
+    });
+  }
+
+  if (!orderTrackingId) {
+    return res.status(400).json({ error: 'Missing OrderTrackingId' });
+  }
 
   try {
     const isClientDeposit = await db.queryOne<any>(
@@ -5136,6 +5181,14 @@ apiRouter.all('/webhooks/pesapal', async (req: Request, res: Response) => {
 
 // Pesapal Status Inquiry & Reconciliation Endpoint for Authenticated Client
 apiRouter.get('/payments/pesapal/status', requireAuth, rejectPureClient, async (req: AuthRequest, res: Response) => {
+  if (!isPesapalEnabled()) {
+    return res.status(503).json({
+      error: 'Pesapal payment verification is temporarily unavailable.',
+      code: 'PESAPAL_TEMPORARILY_UNAVAILABLE',
+      verified: false,
+      subscriptionActivated: false,
+    });
+  }
   const orderTrackingId = (req.query.orderTrackingId || req.query.OrderTrackingId) as string;
   const merchantRef = (req.query.merchantReference || req.query.OrderMerchantReference) as string | undefined;
 

@@ -160,6 +160,7 @@ const GENERIC_NON_CPANEL_PREFIXES = new Set([
 
 export const FORBIDDEN_DB_NAMES = new Set([
   'newsycpt_paid',
+  'newsycpt_julius',
   'newsycpt_paidstaged',
   'aurum_production',
   'aurum_prod',
@@ -178,7 +179,7 @@ export const FORBIDDEN_DB_NAMES = new Set([
 ]);
 
 const FORBIDDEN_DB_PATTERN =
-  /(newsycpt_paid|paidstaged|prod|production|staging|staged|stage|live|customer|client_live|backup|archive|master|admin|root)/i;
+  /(newsycpt_paid|newsycpt_julius|paidstaged|prod|production|staging|staged|stage|live|customer|client_live|backup|archive|master|admin|root)/i;
 
 // Mode B pre-provisioned DBs must follow a strict test-only naming convention:
 // optional <cpanel_user>_ prefix followed by (aurum_)?(test|m25_test|verify|disposable|qa_test)...

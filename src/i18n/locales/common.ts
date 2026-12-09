@@ -172,6 +172,8 @@ export const COMMON_LOCALE: Record<SupportedLanguage, Record<string, string>> = 
       'La confirmation du dépôt client est en attente de vérification{{ref}}. Votre solde sera crédité après validation.',
     'app.banner.membershipPending':
       'La confirmation du paiement Pesapal est en attente{{ref}}. Votre adhésion s’activera dès confirmation.',
+    'app.banner.pesapalUnavailable':
+      'Les paiements par carte Pesapal sont temporairement indisponibles. Vos historiques existants, le paiement par solde portefeuille et les règlements manuels USD restent actifs.',
     'app.passwordRotation.eyebrow': 'Sécurité des identifiants · {{env}}',
     'app.passwordRotation.envLive': 'Compte AURUM',
     'app.passwordRotation.title': 'Rotation obligatoire du mot de passe',
@@ -383,6 +385,8 @@ export const COMMON_LOCALE: Record<SupportedLanguage, Record<string, string>> = 
     'app.banner.membershipFail': 'Lifuti ya carte elongaki te ({{status}}{{ref}}).',
     'app.banner.clientDepositPending': 'Mbongo ya kompani ezali kozela ndingisa{{ref}}.',
     'app.banner.membershipPending': 'Lifuti ya Pesapal ezali kozela ndingisa{{ref}}.',
+    'app.banner.pesapalUnavailable':
+      'Kofuta na carte Pesapal ekangami mwa moke sikoyo. Istware na yo, kofuta na porte-monnaie mpe lifuti ya trésorerie USD ezali kosala.',
     'app.passwordRotation.eyebrow': 'Bobateli ya compte · {{env}}',
     'app.passwordRotation.envLive': 'Compte AURUM',
     'app.passwordRotation.title': 'Kosengisa kobongola mot de passe',
@@ -603,6 +607,8 @@ export const COMMON_LOCALE: Record<SupportedLanguage, Record<string, string>> = 
       'Client deposit confirmation is pending verification{{ref}}. Balances will credit once completed.',
     'app.banner.membershipPending':
       'Pesapal payment confirmation is pending verification{{ref}}. Your membership will activate once confirmed.',
+    'app.banner.pesapalUnavailable':
+      'Pesapal card payments are temporarily unavailable. Historical payment records, Wallet Balance checkout, and manual USD settlements remain active.',
     'app.passwordRotation.eyebrow': 'Credential Security · {{env}}',
     'app.passwordRotation.envLive': 'AURUM Account',
     'app.passwordRotation.title': 'Mandatory Password Rotation',

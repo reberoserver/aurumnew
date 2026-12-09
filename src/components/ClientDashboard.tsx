@@ -40,6 +40,7 @@ interface ClientDashboardProps {
   user: User;
   initialClient?: ExternalClient | null;
   initialFundingAccount?: ClientFundingAccount | null;
+  pesapalEnabled?: boolean;
   onRefreshUser: () => void;
 }
 
@@ -47,6 +48,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   user,
   initialClient,
   initialFundingAccount,
+  pesapalEnabled = false,
   onRefreshUser,
 }) => {
   const { t, language, setLanguage, formatMoney, formatNumber, formatDateTime, tStatus, tTxType } = useLanguage();
@@ -114,6 +116,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
   const handleInitiateDeposit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!pesapalEnabled) {
+      setBanner({ type: 'error', text: t('client.deposit.unavailableDesc') });
+      return;
+    }
     if (!isClientApproved) return;
     const parsedDollars = Number(depositAmount);
     const depositCents = dollarsToCents(parsedDollars);
@@ -166,6 +172,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   };
 
   const handleVerifyPendingDeposit = async (orderTrackingId: string) => {
+    if (!pesapalEnabled) {
+      setBanner({ type: 'error', text: t('client.deposit.unavailableDesc') });
+      return;
+    }
     setActionLoading(true);
     setBanner(null);
     try {
@@ -276,13 +286,15 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 <FileText className="w-3.5 h-3.5 text-amber-400" />
                 <span>{t('client.manageTasksBtn')}</span>
               </button>
-              <button
-                onClick={() => setActiveTab('DEPOSIT')}
-                className="px-4 py-2 text-xs font-bold text-amber-950 bg-gradient-to-r from-[#e7c985] to-[#d6b36a] hover:from-[#d6b36a] rounded-xl shadow-md transition-all flex items-center gap-1.5"
-              >
-                <CreditCard className="w-3.5 h-3.5" />
-                <span>{t('client.depositPrepaidBtn')}</span>
-              </button>
+              {pesapalEnabled && (
+                <button
+                  onClick={() => setActiveTab('DEPOSIT')}
+                  className="px-4 py-2 text-xs font-bold text-amber-950 bg-gradient-to-r from-[#e7c985] to-[#d6b36a] hover:from-[#d6b36a] rounded-xl shadow-md transition-all flex items-center gap-1.5"
+                >
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>{t('client.depositPrepaidBtn')}</span>
+                </button>
+              )}
             </>
           )}
           <button
@@ -517,6 +529,14 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   {t('client.deposit.lockedNotice')}
                 </div>
               </div>
+            ) : !pesapalEnabled ? (
+              <div className="p-5 rounded-xl bg-amber-950/30 border border-amber-800/60 text-xs text-amber-200 flex items-start gap-3">
+                <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <div className="font-semibold text-amber-300">{t('client.deposit.unavailableTitle')}</div>
+                  <p className="text-amber-200/80 leading-relaxed">{t('client.deposit.unavailableDesc')}</p>
+                </div>
+              </div>
             ) : (
               <form onSubmit={handleInitiateDeposit} className="space-y-4">
                 <div>
@@ -598,13 +618,19 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         <td className="py-3 text-slate-400">{d.provider_reference || '—'}</td>
                         <td className="py-3 text-right font-sans">
                           {d.status === 'PENDING' && d.provider_reference ? (
-                            <button
-                              onClick={() => handleVerifyPendingDeposit(d.provider_reference!)}
-                              disabled={actionLoading}
-                              className="px-2.5 py-1 text-[11px] font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-lg"
-                            >
-                              {t('client.verifyDepositBtn')}
-                            </button>
+                            pesapalEnabled ? (
+                              <button
+                                onClick={() => handleVerifyPendingDeposit(d.provider_reference!)}
+                                disabled={actionLoading}
+                                className="px-2.5 py-1 text-[11px] font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-lg"
+                              >
+                                {t('client.verifyDepositBtn')}
+                              </button>
+                            ) : (
+                              <span className="text-slate-400 text-[11px]">
+                                {t('client.deposit.verifyUnavailable')}
+                              </span>
+                            )
                           ) : d.status === 'SUCCESSFUL' ? (
                             <span className="text-emerald-400 inline-flex items-center gap-1 text-[11px]">
                               <CheckCircle2 className="w-3.5 h-3.5" /> {t('client.deposit.verifiedTag')}

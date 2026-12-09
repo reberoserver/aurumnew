@@ -195,7 +195,7 @@ export async function runBilingualTests(harness: BilingualTestHarness): Promise<
       const requiredFinanceKeys = [
         'adminWallets.title',
         'adminWallets.ledgerBalancedBadge',
-        'adminWallets.dualThresholdRule',
+        'adminWallets.adjBadgeSuperAdminOnly',
         'adminFunding.title',
         'adminReferrals.title',
         'adminRbac.deptTitle',

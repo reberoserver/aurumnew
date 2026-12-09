@@ -36,6 +36,7 @@ interface PublicLandingProps {
   plans: MembershipPlan[];
   categories: TaskCategory[];
   paymentCompatibility?: PaymentChannelAuditItem[];
+  pesapalEnabled?: boolean;
   onOpenAuth: (mode: AuthModalMode) => void;
   onOpenLegal: (topic: string) => void;
   onSelectPlan: (planId: string) => void;
@@ -45,6 +46,7 @@ export const PublicLanding: React.FC<PublicLandingProps> = ({
   plans,
   categories,
   paymentCompatibility,
+  pesapalEnabled = false,
   onOpenAuth,
   onOpenLegal,
   onSelectPlan,
@@ -83,8 +85,8 @@ export const PublicLanding: React.FC<PublicLandingProps> = ({
   };
 
   const faqs = [
-    { q: t('landing.faq1.q'), a: t('landing.faq1.a') },
-    { q: t('landing.faq2.q'), a: t('landing.faq2.a') },
+    { q: t('landing.faq1.q'), a: t(pesapalEnabled ? 'landing.faq1.a' : 'landing.faq1.aWalletOnly') },
+    { q: t('landing.faq2.q'), a: t(pesapalEnabled ? 'landing.faq2.a' : 'landing.faq2.aWalletOnly') },
     { q: t('landing.faq3.q'), a: t('landing.faq3.a') },
     { q: t('landing.faq4.q'), a: t('landing.faq4.a') },
   ];
@@ -413,7 +415,7 @@ export const PublicLanding: React.FC<PublicLandingProps> = ({
                           : 'bg-slate-800 hover:bg-slate-700 text-white'
                       }`}
                     >
-                      {t('landing.planActivateCta')}
+                      {t(pesapalEnabled ? 'landing.planActivateCta' : 'landing.planActivateWalletCta')}
                     </button>
                   </div>
                 </div>
@@ -443,7 +445,9 @@ export const PublicLanding: React.FC<PublicLandingProps> = ({
                       {t(`landing.channel.${ch.id}.label`)}
                     </div>
                     <p className="text-[11px] text-slate-400 leading-snug">
-                      {t(`landing.channel.${ch.id}.notes`)}
+                      {ch.id === 'PESAPAL_USD_CARD' && ch.status === 'TEMPORARILY_UNAVAILABLE'
+                        ? t('landing.channel.PESAPAL_USD_CARD.notesUnavailable')
+                        : t(`landing.channel.${ch.id}.notes`)}
                     </p>
                   </div>
                   <div className="shrink-0 flex items-center gap-1.5 text-[11px] font-semibold">
@@ -451,6 +455,12 @@ export const PublicLanding: React.FC<PublicLandingProps> = ({
                       <span className="text-emerald-400 flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>{t('landing.paymentOperational')}</span>
+                      </span>
+                    )}
+                    {ch.status === 'TEMPORARILY_UNAVAILABLE' && (
+                      <span className="text-slate-300 flex items-center gap-1">
+                        <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+                        <span>{t('landing.paymentTemporarilyUnavailable')}</span>
                       </span>
                     )}
                     {ch.status === 'PENDING_LIVE_USD_VERIFICATION' && (

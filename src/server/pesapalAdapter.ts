@@ -22,11 +22,16 @@ import { getFailClosedSecurityFlags } from './runtimeConfig.ts';
 export type PesapalEnvironment = 'TEST' | 'SANDBOX' | 'PRODUCTION';
 
 export type PesapalOperationalStatus =
+  | 'TEMPORARILY_UNAVAILABLE'
   | 'VERIFIED_LIVE'
   | 'PENDING_LIVE_USD_VERIFICATION'
   | 'MISSING_LIVE_CREDENTIALS'
   | 'SANDBOX_ONLY'
   | 'TEST_HARNESS_ONLY';
+
+export function isPesapalEnabled(): boolean {
+  return String(process.env.PESAPAL_ENABLED || '').trim().toLowerCase() === 'true';
+}
 
 export interface PesapalConfig {
   environment: PesapalEnvironment;
@@ -166,40 +171,49 @@ export class PesapalAdapter {
   }
 
   public getStatusInfo() {
+    const enabled = isPesapalEnabled();
     const config = this.getConfig();
     const credentialsConfigured = Boolean(config.consumerKey && config.consumerSecret);
     const liveUsdVerified = Boolean(
-      config.environment === 'PRODUCTION' && credentialsConfigured && config.liveUsdVerified
+      enabled && config.environment === 'PRODUCTION' && credentialsConfigured && config.liveUsdVerified
     );
 
-    let operationalStatus: PesapalOperationalStatus = 'TEST_HARNESS_ONLY';
-    let notes = 'Automated test harness active (non-live).';
+    let operationalStatus: PesapalOperationalStatus = 'TEMPORARILY_UNAVAILABLE';
+    let notes =
+      'Pesapal card payments are temporarily unavailable. Historical payment records, audit trails, and manual audited USD treasury withdrawals remain active.';
 
-    if (config.environment === 'PRODUCTION') {
-      if (!credentialsConfigured) {
-        operationalStatus = 'MISSING_LIVE_CREDENTIALS';
+    if (enabled) {
+      operationalStatus = 'TEST_HARNESS_ONLY';
+      notes = 'Automated test harness active (non-live).';
+
+      if (config.environment === 'PRODUCTION') {
+        if (!credentialsConfigured) {
+          operationalStatus = 'MISSING_LIVE_CREDENTIALS';
+          notes =
+            'Production Pesapal v3 selected, but live consumer credentials are not configured.';
+        } else if (!liveUsdVerified) {
+          operationalStatus = 'PENDING_LIVE_USD_VERIFICATION';
+          notes =
+            'Production Pesapal v3 credentials configured in USD, awaiting verified live USD checkout transaction and settlement confirmation (PESAPAL_LIVE_USD_VERIFIED=false).';
+        } else {
+          operationalStatus = 'VERIFIED_LIVE';
+          notes =
+            'Live Production Pesapal v3 USD Checkout verified. Outgoing withdrawals remain governed by dual-control manual treasury settlement.';
+        }
+      } else if (config.environment === 'SANDBOX') {
+        operationalStatus = 'SANDBOX_ONLY';
         notes =
-          'Production Pesapal v3 selected, but live consumer credentials are not configured.';
-      } else if (!liveUsdVerified) {
-        operationalStatus = 'PENDING_LIVE_USD_VERIFICATION';
-        notes =
-          'Production Pesapal v3 credentials configured in USD, awaiting verified live USD checkout transaction and settlement confirmation (PESAPAL_LIVE_USD_VERIFIED=false).';
-      } else {
-        operationalStatus = 'VERIFIED_LIVE';
-        notes =
-          'Live Production Pesapal v3 USD Checkout verified. Outgoing withdrawals remain governed by dual-control manual treasury settlement.';
+          'Pesapal v3 Sandbox mode active (https://cybqa.pesapal.com/pesapalv3). Not a verified live production payment gateway.';
       }
-    } else if (config.environment === 'SANDBOX') {
-      operationalStatus = 'SANDBOX_ONLY';
-      notes =
-        'Pesapal v3 Sandbox mode active (https://cybqa.pesapal.com/pesapalv3). Not a verified live production payment gateway.';
     }
 
     return {
       provider: 'Pesapal Payment Gateway v3.0',
+      enabled,
       environment: config.environment,
-      modeLabel:
-        config.environment === 'PRODUCTION'
+      modeLabel: !enabled
+        ? 'DISABLED'
+        : config.environment === 'PRODUCTION'
           ? 'LIVE'
           : config.environment === 'SANDBOX'
             ? 'SANDBOX'
@@ -213,7 +227,7 @@ export class PesapalAdapter {
       operationalStatus,
       keyConfigured: Boolean(config.consumerKey),
       ipnConfigured: Boolean(config.ipnId),
-      supportedChannels: ['Visa / MasterCard (USD via Pesapal Hosted Checkout)'],
+      supportedChannels: enabled ? ['Visa / MasterCard (USD via Pesapal Hosted Checkout)'] : [],
       supportsDisbursements: false,
       collectionOnly: true,
       payoutMode: 'MANUAL_EXTERNAL_VERIFIED',
@@ -225,6 +239,12 @@ export class PesapalAdapter {
    * OAuth 2.0 Bearer Token Request
    */
   public async getAccessToken(): Promise<string> {
+    if (!isPesapalEnabled()) {
+      throw Object.assign(new Error('Pesapal payment gateway is temporarily unavailable.'), {
+        statusCode: 503,
+        code: 'PESAPAL_TEMPORARILY_UNAVAILABLE',
+      });
+    }
     const config = this.getConfig();
     if (config.environment === 'TEST') {
       return 'TEST_PESAPAL_BEARER_TOKEN_2026';
@@ -270,6 +290,12 @@ export class PesapalAdapter {
    * Register IPN URL with Pesapal (POST /api/URLSetup/RegisterIPN -> returns IPN Notification ID)
    */
   public async registerIpn(url: string, ipnNotificationType: 'GET' | 'POST' = 'POST'): Promise<string> {
+    if (!isPesapalEnabled()) {
+      throw Object.assign(new Error('Pesapal payment gateway is temporarily unavailable.'), {
+        statusCode: 503,
+        code: 'PESAPAL_TEMPORARILY_UNAVAILABLE',
+      });
+    }
     const config = this.getConfig();
     if (config.environment === 'TEST') {
       return `ipn_sim_${crypto.randomBytes(6).toString('hex')}`;
@@ -308,6 +334,17 @@ export class PesapalAdapter {
   public async submitOrder(req: PesapalOrderRequest): Promise<PesapalOrderResponse> {
     const config = this.getConfig();
     const orderTrackingId = `pesa_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    if (!isPesapalEnabled()) {
+      return {
+        orderTrackingId,
+        merchantReference: req.id,
+        redirectUrl: '',
+        status: 'FAILED',
+        statusCode: 503,
+        error: 'Pesapal payment gateway is temporarily unavailable.',
+        isSimulated: false,
+      };
+    }
     const normCurrency = String(req.currency || 'USD').trim().toUpperCase();
 
     if (normCurrency !== 'USD') {
@@ -457,6 +494,12 @@ export class PesapalAdapter {
    * Cancel incomplete/pending Pesapal order (POST /api/Transactions/CancelOrder)
    */
   public async cancelOrder(orderTrackingId: string): Promise<{ status: number; message: string }> {
+    if (!isPesapalEnabled()) {
+      throw Object.assign(new Error('Pesapal payment gateway is temporarily unavailable.'), {
+        statusCode: 503,
+        code: 'PESAPAL_TEMPORARILY_UNAVAILABLE',
+      });
+    }
     const config = this.getConfig();
     if (config.environment === 'TEST') {
       return { status: 200, message: '[TEST_HARNESS] Order cancelled.' };
@@ -488,6 +531,12 @@ export class PesapalAdapter {
    * Authoritative Transaction Status Inquiry (returns amount normalized to integer USD cents)
    */
   public async getTransactionStatus(orderTrackingId: string): Promise<PesapalTransactionStatus> {
+    if (!isPesapalEnabled()) {
+      throw Object.assign(new Error('Pesapal payment gateway is temporarily unavailable.'), {
+        statusCode: 503,
+        code: 'PESAPAL_TEMPORARILY_UNAVAILABLE',
+      });
+    }
     const config = this.getConfig();
     if (config.environment === 'TEST') {
       const recorded = this.mockOrders.get(orderTrackingId);

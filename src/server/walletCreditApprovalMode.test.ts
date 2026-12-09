@@ -193,7 +193,7 @@ test('AURUM Permanent Super Admin Manual Wallet Credit Approval Policy', async (
     assert.match(mig027, /2026\.12\.08_v27_remove_wallet_credit_approval_mode/);
     assert.doesNotMatch(mig027, /DROP\s+TABLE|TRUNCATE\s+TABLE|DELETE\s+FROM\s+audit_logs|DELETE\s+FROM\s+wallet_/i);
 
-    // 6. Active frontend/API/type/seed files contain zero references to obsolete mode
+    // 6. Active frontend/API/type/seed files contain zero references to obsolete mode or manual-credit Dual Approval UI copy
     for (const rel of [
       'src/api.ts',
       'src/types.ts',
@@ -202,8 +202,13 @@ test('AURUM Permanent Super Admin Manual Wallet Credit Approval Policy', async (
       'src/server/seed.ts',
     ]) {
       const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
-      assert.doesNotMatch(content, /WALLET_CREDIT_APPROVAL_MODE|creditApprovalMode|WalletCreditApprovalMode|getWalletCreditApprovalMode|updateWalletCreditApprovalMode|credit-approval-mode/);
+      assert.doesNotMatch(
+        content,
+        /WALLET_CREDIT_APPROVAL_MODE|creditApprovalMode|WalletCreditApprovalMode|getWalletCreditApprovalMode|updateWalletCreditApprovalMode|credit-approval-mode|superAdminCreditDualCanApproveNote|dualThresholdRule|Dual-Approval Queue|Dual-Approval >|Dual-Approval Threshold/
+      );
     }
+    const apiSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/api.ts'), 'utf8');
+    assert.doesNotMatch(apiSrc, /\/api\/admin\/settings|getSettings\(|updateSetting\(/);
   });
 
   await t.test('CAP-02: Every MANUAL_CREDIT (1-cent, below-threshold, above-threshold) queues unconditionally and ignores any stale DB row', async () => {
@@ -233,10 +238,10 @@ test('AURUM Permanent Super Admin Manual Wallet Credit Approval Policy', async (
       });
       assert.equal(res.status, 202, `Expected 202 for ${c.label}, got ${res.status}`);
       assert.equal(res.data?.queuedForApproval, true);
-      assert.equal(res.data?.requiresDualApproval, true);
+      assert.equal('requiresDualApproval' in (res.data || {}), false);
       assert.equal(res.data?.superAdminApprovalRequired, true);
       assert.equal('approvalMode' in (res.data || {}), false);
-      assert.equal(Number(res.data?.adjustmentRequest?.requires_dual_approval), 1);
+      assert.equal(Number(res.data?.adjustmentRequest?.requires_dual_approval), 0);
       queuedIds.push(res.data.adjustmentRequest.id);
     }
 
@@ -259,6 +264,7 @@ test('AURUM Permanent Super Admin Manual Wallet Credit Approval Policy', async (
     assert.equal(approve1c.status, 200);
     assert.equal(approve1c.data?.decision, 'APPROVED');
     assert.equal(approve1c.data?.superAdminApprovalRequired, true);
+    assert.equal('requiresDualApproval' in (approve1c.data || {}), false);
     assert.equal('approvalMode' in (approve1c.data || {}), false);
 
     const reject20d = await apiCall('POST', `/admin/wallets/adjustments/${queuedIds[1]}/decision`, {

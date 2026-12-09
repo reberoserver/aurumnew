@@ -1710,7 +1710,7 @@ export async function decideWalletAdjustment(
       }
     }
 
-    const requiresDualApproval = true;
+    const requiresDualApproval = !isManualCredit;
 
     if (reqRow.requested_by === actor.id) {
       throw Object.assign(
@@ -1935,7 +1935,7 @@ export async function decideWalletAdjustment(
           initiatedBy: reqRow.requested_by,
           approvedBy: actor.id,
           adjustmentRequestId: reqRow.id,
-          requiresDualApproval,
+          ...(isCredit ? { superAdminApprovalRequired: true } : { requiresDualApproval }),
         },
         idempotencyKey: `ADJ-APP-${reqRow.id}`,
       });
@@ -3599,7 +3599,7 @@ export function createWalletRouter(deps: {
         await logAudit(req.user.id, `WALLET_ADJUSTMENT_${result.decision}`, 'WALLET_ADJUSTMENT_REQUEST', req.params.requestId, {
           decision: result.decision,
           actionType: result.request?.action_type || null,
-          requiresDualApproval: result.requiresDualApproval,
+          ...(isManualCredit ? {} : { requiresDualApproval: result.requiresDualApproval }),
           superAdminApprovalRequired: isManualCredit,
           requestedBy: result.request?.requested_by || null,
           approvedBy: result.decision === 'APPROVED' ? req.user.id : null,
@@ -3610,7 +3610,7 @@ export function createWalletRouter(deps: {
         res.json({
           success: true,
           decision: result.decision,
-          requiresDualApproval: result.requiresDualApproval,
+          ...(isManualCredit ? {} : { requiresDualApproval: result.requiresDualApproval }),
           superAdminApprovalRequired: isManualCredit,
           request: {
             ...result.request,
@@ -5969,8 +5969,8 @@ export function createWalletRouter(deps: {
               config.isWithdrawable ? 1 : 0,
               reason,
               externalReference || null,
-              1,
-              governance.dualApprovalThresholdRwf,
+              0,
+              0,
               req.user.id,
               idempRaw,
               payloadHash,
@@ -5984,7 +5984,6 @@ export function createWalletRouter(deps: {
         if (queued.idempotentReplay) {
           return res.status(200).json({
             success: true,
-            requiresDualApproval: true,
             superAdminApprovalRequired: true,
             queuedForApproval: true,
             idempotentReplay: true,
@@ -5999,7 +5998,7 @@ export function createWalletRouter(deps: {
 
         await logAudit(
           req.user.id,
-          'ADMIN_WALLET_TOPUP_QUEUED_DUAL_APPROVAL',
+          'ADMIN_WALLET_TOPUP_QUEUED_SUPER_ADMIN_APPROVAL',
           'WALLET_ADJUSTMENT_REQUEST',
           queued.adjReq.id,
           {
@@ -6007,15 +6006,12 @@ export function createWalletRouter(deps: {
             amount,
             currency: walletCurrency,
             classification,
-            requiresDualApproval: true,
             superAdminApprovalRequired: true,
-            thresholdRwf: governance.dualApprovalThresholdRwf,
           }
         );
 
         return res.status(202).json({
           success: true,
-          requiresDualApproval: true,
           superAdminApprovalRequired: true,
           queuedForApproval: true,
           adjustmentRequest: {

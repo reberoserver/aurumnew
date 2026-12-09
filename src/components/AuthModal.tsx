@@ -31,6 +31,7 @@ interface AuthModalProps {
   initialMode: AuthModalMode;
   initialReferralCode?: string;
   initialResetToken?: string;
+  googleAuthEnabled?: boolean;
   onOpenLegal?: (topic: string) => void;
   onClose: () => void;
   onSuccess: () => void;
@@ -62,6 +63,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   initialMode,
   initialReferralCode = '',
   initialResetToken = '',
+  googleAuthEnabled = false,
   onOpenLegal,
   onClose,
   onSuccess,
@@ -368,6 +370,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const handleGoogleAuth = async () => {
+    if (!googleAuthEnabled) {
+      setError(t('auth.googleUnavailable'));
+      return;
+    }
     setError(null);
     setGoogleLoading(true);
 
@@ -598,21 +604,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {loading ? t('common.loading') : t('auth.submitLogin')}
             </button>
 
-            <div className="flex items-center gap-3 pt-1">
-              <div className="flex-1 border-t border-slate-800" />
-              <span className="text-[11px] text-slate-500 uppercase tracking-wider">{t('common.or')}</span>
-              <div className="flex-1 border-t border-slate-800" />
-            </div>
+            {googleAuthEnabled && (
+              <>
+                <div className="flex items-center gap-3 pt-1">
+                  <div className="flex-1 border-t border-slate-800" />
+                  <span className="text-[11px] text-slate-500 uppercase tracking-wider">{t('common.or')}</span>
+                  <div className="flex-1 border-t border-slate-800" />
+                </div>
 
-            <button
-              type="button"
-              disabled={loading || googleLoading}
-              onClick={handleGoogleAuth}
-              className="w-full py-2.5 px-3 text-xs font-semibold text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-xl transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              <GoogleMark />
-              <span>{googleLoading ? t('common.loading') : t('auth.googleContinue')}</span>
-            </button>
+                <button
+                  type="button"
+                  disabled={loading || googleLoading}
+                  onClick={handleGoogleAuth}
+                  className="w-full py-2.5 px-3 text-xs font-semibold text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-xl transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <GoogleMark />
+                  <span>{googleLoading ? t('common.loading') : t('auth.googleContinue')}</span>
+                </button>
+              </>
+            )}
 
             {isStandardAuth && (
               <div className="pt-2 border-t border-slate-800/80 text-center text-xs text-slate-400">
@@ -817,21 +827,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {loading ? t('common.loading') : t('auth.submitRegister')}
             </button>
 
-            <div className="flex items-center gap-3 pt-0.5">
-              <div className="flex-1 border-t border-slate-800" />
-              <span className="text-[11px] text-slate-500 uppercase tracking-wider">{t('common.or')}</span>
-              <div className="flex-1 border-t border-slate-800" />
-            </div>
+            {googleAuthEnabled && (
+              <>
+                <div className="flex items-center gap-3 pt-0.5">
+                  <div className="flex-1 border-t border-slate-800" />
+                  <span className="text-[11px] text-slate-500 uppercase tracking-wider">{t('common.or')}</span>
+                  <div className="flex-1 border-t border-slate-800" />
+                </div>
 
-            <button
-              type="button"
-              disabled={loading || googleLoading}
-              onClick={handleGoogleAuth}
-              className="w-full py-2.5 px-3 text-xs font-semibold text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-xl transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              <GoogleMark />
-              <span>{googleLoading ? t('common.loading') : t('auth.googleContinue')}</span>
-            </button>
+                <button
+                  type="button"
+                  disabled={loading || googleLoading}
+                  onClick={handleGoogleAuth}
+                  className="w-full py-2.5 px-3 text-xs font-semibold text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-xl transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <GoogleMark />
+                  <span>{googleLoading ? t('common.loading') : t('auth.googleContinue')}</span>
+                </button>
+              </>
+            )}
 
             <p className="text-[11px] text-slate-500 text-center leading-relaxed">
               {t('auth.postRegProfileHint')}

@@ -38,6 +38,8 @@ function AurumShell() {
   const [plans, setPlans] = useState<MembershipPlan[]>([]);
   const [categories, setCategories] = useState<TaskCategory[]>([]);
   const [paymentCompatibility, setPaymentCompatibility] = useState<PaymentChannelAuditItem[] | undefined>(undefined);
+  const [googleAuthEnabled, setGoogleAuthEnabled] = useState(false);
+  const [pesapalEnabled, setPesapalEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Navigation & Modal states
@@ -109,6 +111,9 @@ function AurumShell() {
       ]);
       setPlans(plansRes.plans);
       setCategories(catsRes.categories);
+      const systemPesapalEnabled = Boolean(featRes?.pesapalEnabled);
+      setGoogleAuthEnabled(Boolean(featRes?.googleAuthEnabled));
+      setPesapalEnabled(systemPesapalEnabled);
       if (Array.isArray(featRes.paymentCompatibility)) {
         setPaymentCompatibility(featRes.paymentCompatibility as unknown as PaymentChannelAuditItem[]);
       }
@@ -176,62 +181,70 @@ function AurumShell() {
       const paymentPurpose = params.get('payment_purpose');
       const orderTrackingId = params.get('OrderTrackingId');
       if (paymentStatus || orderTrackingId) {
-        let resolvedStatus = orderTrackingId ? '' : (paymentStatus || '').toUpperCase();
         const isClientDepositReturn =
           paymentPurpose === 'CLIENT_DEPOSIT' ||
           Boolean(authenticatedUser?.roles?.includes('ROLE_CLIENT'));
 
-        if (orderTrackingId && authenticatedUser) {
-          try {
-            const verifyRes = isClientDepositReturn
-              ? await api.verifyClientDepositStatus(orderTrackingId)
-              : await api.verifyPesapalStatus(orderTrackingId);
-            const authoritativeOk = isClientDepositReturn
-              ? Boolean(verifyRes.verified && verifyRes.depositCredited && verifyRes.depositRecordStatus === 'SUCCESSFUL')
-              : Boolean(verifyRes.verified && verifyRes.subscriptionActivated && verifyRes.paymentRecordStatus === 'SUCCESSFUL');
-            resolvedStatus = authoritativeOk
-              ? 'COMPLETED'
-              : String(verifyRes.paymentStatus || verifyRes.depositRecordStatus || verifyRes.paymentRecordStatus || 'PENDING').toUpperCase();
-          } catch {
-            resolvedStatus = 'VERIFICATION_FAILED';
-          }
-          await refreshUserData();
-        } else if (!orderTrackingId && resolvedStatus === 'COMPLETED') {
-          // Never display verified completion from unauthenticated or reference-less URL query params
-          resolvedStatus = 'PENDING';
-        }
-
-        const refSuffix = orderTrackingId
-          ? ` (${t('common.reference')}: ${orderTrackingId})`
-          : '';
-        if (resolvedStatus === 'COMPLETED') {
-          setPaymentBanner({
-            type: 'success',
-            text: isClientDepositReturn
-              ? t('app.banner.clientDepositOk', { ref: refSuffix })
-              : t('app.banner.membershipOk', { ref: refSuffix }),
-          });
-        } else if (
-          resolvedStatus === 'FAILED' ||
-          resolvedStatus === 'REVERSED' ||
-          resolvedStatus === 'REFUNDED' ||
-          resolvedStatus === 'VERIFICATION_FAILED' ||
-          resolvedStatus === 'ERROR' ||
-          resolvedStatus === 'MISSING_REFERENCE'
-        ) {
-          setPaymentBanner({
-            type: 'error',
-            text: isClientDepositReturn
-              ? t('app.banner.clientDepositFail', { status: tStatus(resolvedStatus), ref: refSuffix })
-              : t('app.banner.membershipFail', { status: tStatus(resolvedStatus), ref: refSuffix }),
-          });
-        } else {
+        if (!systemPesapalEnabled || String(paymentStatus || '').toUpperCase() === 'TEMPORARILY_UNAVAILABLE') {
           setPaymentBanner({
             type: 'info',
-            text: isClientDepositReturn
-              ? t('app.banner.clientDepositPending', { ref: refSuffix })
-              : t('app.banner.membershipPending', { ref: refSuffix }),
+            text: t('app.banner.pesapalUnavailable'),
           });
+        } else {
+          let resolvedStatus = orderTrackingId ? '' : (paymentStatus || '').toUpperCase();
+
+          if (orderTrackingId && authenticatedUser) {
+            try {
+              const verifyRes = isClientDepositReturn
+                ? await api.verifyClientDepositStatus(orderTrackingId)
+                : await api.verifyPesapalStatus(orderTrackingId);
+              const authoritativeOk = isClientDepositReturn
+                ? Boolean(verifyRes.verified && verifyRes.depositCredited && verifyRes.depositRecordStatus === 'SUCCESSFUL')
+                : Boolean(verifyRes.verified && verifyRes.subscriptionActivated && verifyRes.paymentRecordStatus === 'SUCCESSFUL');
+              resolvedStatus = authoritativeOk
+                ? 'COMPLETED'
+                : String(verifyRes.paymentStatus || verifyRes.depositRecordStatus || verifyRes.paymentRecordStatus || 'PENDING').toUpperCase();
+            } catch {
+              resolvedStatus = 'VERIFICATION_FAILED';
+            }
+            await refreshUserData();
+          } else if (!orderTrackingId && resolvedStatus === 'COMPLETED') {
+            // Never display verified completion from unauthenticated or reference-less URL query params
+            resolvedStatus = 'PENDING';
+          }
+
+          const refSuffix = orderTrackingId
+            ? ` (${t('common.reference')}: ${orderTrackingId})`
+            : '';
+          if (resolvedStatus === 'COMPLETED') {
+            setPaymentBanner({
+              type: 'success',
+              text: isClientDepositReturn
+                ? t('app.banner.clientDepositOk', { ref: refSuffix })
+                : t('app.banner.membershipOk', { ref: refSuffix }),
+            });
+          } else if (
+            resolvedStatus === 'FAILED' ||
+            resolvedStatus === 'REVERSED' ||
+            resolvedStatus === 'REFUNDED' ||
+            resolvedStatus === 'VERIFICATION_FAILED' ||
+            resolvedStatus === 'ERROR' ||
+            resolvedStatus === 'MISSING_REFERENCE'
+          ) {
+            setPaymentBanner({
+              type: 'error',
+              text: isClientDepositReturn
+                ? t('app.banner.clientDepositFail', { status: tStatus(resolvedStatus), ref: refSuffix })
+                : t('app.banner.membershipFail', { status: tStatus(resolvedStatus), ref: refSuffix }),
+            });
+          } else {
+            setPaymentBanner({
+              type: 'info',
+              text: isClientDepositReturn
+                ? t('app.banner.clientDepositPending', { ref: refSuffix })
+                : t('app.banner.membershipPending', { ref: refSuffix }),
+            });
+          }
         }
 
         if (authenticatedUser) {
@@ -362,6 +375,7 @@ function AurumShell() {
             plans={plans}
             categories={categories}
             paymentCompatibility={paymentCompatibility}
+            pesapalEnabled={pesapalEnabled}
             onOpenAuth={handleOpenAuth}
             onOpenLegal={setLegalTopic}
             onSelectPlan={handleSelectPlan}
@@ -382,6 +396,7 @@ function AurumShell() {
               user={user}
               wallet={wallet}
               plans={plans}
+              pesapalEnabled={pesapalEnabled}
               onRefreshUser={refreshUserData}
               onOpenLegal={setLegalTopic}
             />
@@ -392,6 +407,7 @@ function AurumShell() {
               user={user}
               initialClient={clientProfile}
               initialFundingAccount={clientFundingAccount}
+              pesapalEnabled={pesapalEnabled}
               onRefreshUser={refreshUserData}
             />
           )}
@@ -425,6 +441,7 @@ function AurumShell() {
         initialMode={authModalMode}
         initialReferralCode={initialReferralCode}
         initialResetToken={initialResetToken}
+        googleAuthEnabled={googleAuthEnabled}
         onOpenLegal={setLegalTopic}
         onClose={() => setAuthModalOpen(false)}
         onSuccess={handleAuthSuccess}

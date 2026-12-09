@@ -173,7 +173,7 @@ export async function seedInitialData() {
     { key: 'MINIMUM_PAYOUT_USD_CENTS', value: '1000', type: 'INT', category: 'FINANCE', description: 'Minimum accumulated USD balance (in cents, 1000 = $10.00 USD) required for weekly Friday payout / withdrawal' },
     { key: 'WEEKLY_PAYOUT_DAY', value: 'Friday', type: 'STRING', category: 'FINANCE', description: 'Designated weekly payout settlement day' },
     { key: 'RECONCILIATION_DAY', value: 'Thursday', type: 'STRING', category: 'FINANCE', description: 'Designated weekly earnings freeze and batch reconciliation day' },
-    { key: 'WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS', value: '5000', type: 'INT', category: 'FINANCE', description: 'Manual wallet credits/debits strictly above this USD cents threshold (5000 = $50.00 USD) require secondary admin approval' },
+    { key: 'WALLET_DUAL_APPROVAL_THRESHOLD_USD_CENTS', value: '5000', type: 'INT', category: 'FINANCE', description: 'Manual wallet debits strictly above this USD cents threshold (5000 = $50.00 USD) require secondary admin approval' },
     { key: 'WALLET_REVERSAL_REQUIRES_DUAL_APPROVAL', value: 'true', type: 'BOOLEAN', category: 'FINANCE', description: 'Require dual-admin approval for compensating reversal transactions' },
     { key: 'PESAPAL_ENVIRONMENT', value: (process.env.PESAPAL_ENV || (isProduction ? 'PRODUCTION' : 'TEST')).toLowerCase(), type: 'STRING', category: 'PAYMENT', description: 'Pesapal Card Checkout Gateway active mode (test / sandbox / production)' },
     { key: 'PESAPAL_LIVE_USD_VERIFIED', value: process.env.PESAPAL_LIVE_USD_VERIFIED === 'true' ? 'true' : 'false', type: 'BOOLEAN', category: 'PAYMENT', description: 'Explicit flag confirming live USD Pesapal production settlement verification' },

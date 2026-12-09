@@ -19,7 +19,12 @@ import {
 
 export type GoogleAuthIntent = 'LOGIN' | 'REGISTER' | 'CLIENT_LOGIN';
 
+export function isGoogleLoginEnabled(): boolean {
+  return String(process.env.GOOGLE_OAUTH_ENABLED || '').trim().toLowerCase() === 'true';
+}
+
 export interface GoogleOAuthConfig {
+  enabled: boolean;
   configured: boolean;
   clientId: string;
   clientSecret: string;
@@ -127,6 +132,7 @@ function isPlaceholderUrl(url: string): boolean {
 }
 
 export function getGoogleOAuthConfig(fallbackOrigin?: string): GoogleOAuthConfig {
+  const enabled = isGoogleLoginEnabled();
   const clientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
   const clientSecret = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
   const explicitRedirect = String(process.env.GOOGLE_REDIRECT_URI || '').trim();
@@ -141,7 +147,8 @@ export function getGoogleOAuthConfig(fallbackOrigin?: string): GoogleOAuthConfig
   }
 
   return {
-    configured: Boolean(clientId && clientSecret && redirectUri),
+    enabled,
+    configured: enabled && Boolean(clientId && clientSecret && redirectUri),
     clientId,
     clientSecret,
     redirectUri,
@@ -172,6 +179,13 @@ export function createGoogleAuthorizationUrl(params: {
   state: string;
   redirectUri: string;
 } {
+  if (!isGoogleLoginEnabled()) {
+    throw Object.assign(
+      new Error('Google Sign-In is temporarily unavailable. Please use email and password.'),
+      { statusCode: 503, code: 'GOOGLE_LOGIN_TEMPORARILY_UNAVAILABLE' }
+    );
+  }
+
   const cfg = getGoogleOAuthConfig(params.fallbackOrigin);
   if (!cfg.configured) {
     throw Object.assign(
