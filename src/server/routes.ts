@@ -4964,15 +4964,35 @@ apiRouter.get('/admin/fraud-flags', requirePermission('fraud.view'), async (_req
 // AUTOMATED TEST SUITE RUNNER (RESTRICTED TO ISOLATED TEST OPERATOR)
 // ----------------------------------------------------------------------------
 
+export function isValidTestOperatorSecret(
+  rawTestAuthHeader: unknown,
+  rawConfiguredSecret: unknown
+): boolean {
+  if (typeof rawTestAuthHeader !== 'string' || typeof rawConfiguredSecret !== 'string') {
+    return false;
+  }
+  const configuredSecret = rawConfiguredSecret.trim();
+  if (!configuredSecret) {
+    return false;
+  }
+  const configuredBuf = Buffer.from(configuredSecret, 'utf8');
+  if (configuredBuf.length < 16) {
+    return false;
+  }
+  const suppliedBuf = Buffer.from(rawTestAuthHeader, 'utf8');
+  if (suppliedBuf.length !== configuredBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(suppliedBuf, configuredBuf);
+}
+
 apiRouter.get('/tests/run', async (req: AuthRequest, res: Response) => {
   const isProd = getFailClosedSecurityFlags(process.env).isProductionLike;
   const rawTestAuthHeader = req.headers['x-test-authorization'];
-  const testAuthHeader = typeof rawTestAuthHeader === 'string' ? rawTestAuthHeader : '';
-  const configuredSecret = (process.env.TEST_OPERATOR_SECRET || '').trim();
-  const hasValidOperatorSecret =
-    configuredSecret.length >= 16 &&
-    testAuthHeader.length === configuredSecret.length &&
-    crypto.timingSafeEqual(Buffer.from(testAuthHeader), Buffer.from(configuredSecret));
+  const hasValidOperatorSecret = isValidTestOperatorSecret(
+    rawTestAuthHeader,
+    process.env.TEST_OPERATOR_SECRET
+  );
   const hasTestsPermission = Boolean(
     req.user &&
       req.user.status === 'ACTIVE' &&
@@ -4981,7 +5001,7 @@ apiRouter.get('/tests/run', async (req: AuthRequest, res: Response) => {
       req.user.permissions.includes('system.tests_run')
   );
 
-  if (!hasValidOperatorSecret && (isProd || Boolean(req.user))) {
+  if (!hasValidOperatorSecret && (isProd || Boolean(req.user) || rawTestAuthHeader !== undefined)) {
     if (!hasTestsPermission) {
       if (req.user) {
         await logAudit(req.user.id, 'RBAC_ACCESS_DENIED', 'ENDPOINT', req.originalUrl, {

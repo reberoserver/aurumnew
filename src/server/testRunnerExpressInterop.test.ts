@@ -14,13 +14,15 @@ import {
 } from './db.ts';
 import { initializeRuntimeConfig } from './runtimeConfig.ts';
 import {
+  cleanupDisposableTestDbFiles,
   createIsolatedTestExpressApp,
   executeIsolatedTestCase,
+  resolveDisposableTestDbDir,
   resolveExpressFactory,
   runAutomatedTestSuite,
   TestNotExecutedError,
 } from './tests.ts';
-import { apiRouter } from './routes.ts';
+import { apiRouter, isValidTestOperatorSecret } from './routes.ts';
 
 test('AURUM Automated Test Runner — Express Module Interop & Reporting Regression Suite', async (t) => {
   const prevAurumEnv = process.env.AURUM_ENV;
@@ -177,6 +179,113 @@ test('AURUM Automated Test Runner — Express Module Interop & Reporting Regress
     } finally {
       server.closeAllConnections?.();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  await t.test('6. /api/tests/run operator-secret comparison validates UTF-8 byte lengths safely without HTTP 500', async () => {
+    const validAsciiSecret = 'AurumOperatorSecret_2026_ValidKey!';
+    const validUtf8Secret = 'AurumOpérateurSécurisé_2026_Clé!';
+    const sixteenByteAscii = 'A'.repeat(16);
+    const sixteenCharMultiByte = `${'A'.repeat(15)}é`; // 16 UTF-16 chars, 17 UTF-8 bytes
+
+    assert.equal(isValidTestOperatorSecret(validAsciiSecret, validAsciiSecret), true);
+    assert.equal(isValidTestOperatorSecret(validUtf8Secret, validUtf8Secret), true);
+    assert.equal(isValidTestOperatorSecret(sixteenCharMultiByte, sixteenByteAscii), false);
+    assert.equal(isValidTestOperatorSecret('wrong-length', validAsciiSecret), false);
+    assert.equal(isValidTestOperatorSecret(`${validAsciiSecret}-extra`, validAsciiSecret), false);
+    assert.equal(isValidTestOperatorSecret('short-secret', 'short-secret'), false);
+    assert.equal(isValidTestOperatorSecret(['dup-header'], validAsciiSecret), false);
+
+    const prevOperatorSecret = process.env.TEST_OPERATOR_SECRET;
+    process.env.TEST_OPERATOR_SECRET = sixteenByteAscii;
+    const testApp = createIsolatedTestExpressApp(apiRouter, express);
+    const server = http.createServer(testApp);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const addr = server.address() as { port: number };
+      const baseUrl = `http://127.0.0.1:${addr.port}/api/tests/run`;
+
+      // Multi-byte UTF-8 header matching JS char length (16 chars / 17 bytes) in production-like mode -> 403 JSON, never 500
+      process.env.NODE_ENV = 'production';
+      const multiByteProdRes = await fetch(baseUrl, {
+        headers: { 'x-test-authorization': sixteenCharMultiByte },
+      });
+      assert.equal(multiByteProdRes.status, 403);
+      const multiByteProdBody = await multiByteProdRes.json();
+      assert.equal(multiByteProdBody.code, 'RBAC_PERMISSION_DENIED');
+
+      // Wrong-length header in test mode -> controlled 401 JSON, never 500
+      process.env.NODE_ENV = 'test';
+      const wrongLenTestRes = await fetch(baseUrl, {
+        headers: { 'x-test-authorization': 'too-short' },
+      });
+      assert.equal(wrongLenTestRes.status, 401);
+      const wrongLenTestBody = await wrongLenTestRes.json();
+      assert.equal(wrongLenTestBody.code, 'RBAC_PERMISSION_DENIED');
+
+      // Multi-byte header in test mode -> controlled 401 JSON, never 500
+      const multiByteTestRes = await fetch(baseUrl, {
+        headers: { 'x-test-authorization': 'multibyte-clé-123' },
+      });
+      assert.equal(multiByteTestRes.status, 401);
+
+      // Valid secret in test mode -> 200 JSON report
+      const validRes = await fetch(baseUrl, {
+        headers: { 'x-test-authorization': sixteenByteAscii },
+      });
+      assert.equal(validRes.status, 200);
+      const validBody = await validRes.json();
+      assert.equal(validBody.failed, 0);
+    } finally {
+      process.env.NODE_ENV = 'test';
+      if (prevOperatorSecret === undefined) delete process.env.TEST_OPERATOR_SECRET;
+      else process.env.TEST_OPERATOR_SECRET = prevOperatorSecret;
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  await t.test('7. Disposable test DB directory prefers writable data/ dir, falls back cleanly, and never touches live DB', () => {
+    const sandboxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aurum-dbdir-test-'));
+    try {
+      const writablePreferred = path.join(sandboxRoot, 'data');
+      const fallbackDir = path.join(sandboxRoot, 'fallback-aurum-data');
+
+      // 1. Writable preferred directory is selected and created when absent
+      const chosenWritable = resolveDisposableTestDbDir(writablePreferred, fallbackDir);
+      assert.equal(chosenWritable, writablePreferred);
+      assert.equal(fs.existsSync(writablePreferred), true);
+      assert.equal(fs.existsSync(fallbackDir), false);
+
+      // 2. Unwritable preferred path (regular file blocking directory creation/write) falls back cleanly
+      const blockedPreferred = path.join(sandboxRoot, 'blocked-preferred-file');
+      fs.writeFileSync(blockedPreferred, 'not-a-directory', 'utf8');
+      const chosenFallback = resolveDisposableTestDbDir(blockedPreferred, fallbackDir);
+      assert.equal(chosenFallback, fallbackDir);
+      assert.equal(fs.existsSync(fallbackDir), true);
+
+      // 3. Cleanup removes only test_disposable_* + -wal/-shm and leaves live aurum.db untouched
+      const liveDbFile = path.join(writablePreferred, 'aurum.db');
+      const liveDbWal = `${liveDbFile}-wal`;
+      fs.writeFileSync(liveDbFile, 'live-db-sentinel', 'utf8');
+      fs.writeFileSync(liveDbWal, 'live-wal-sentinel', 'utf8');
+
+      const dispDb = path.join(writablePreferred, 'test_disposable_unit_probe.db');
+      fs.writeFileSync(dispDb, 'disp', 'utf8');
+      fs.writeFileSync(`${dispDb}-wal`, 'disp-wal', 'utf8');
+      fs.writeFileSync(`${dispDb}-shm`, 'disp-shm', 'utf8');
+
+      cleanupDisposableTestDbFiles(dispDb);
+      cleanupDisposableTestDbFiles(liveDbFile); // Must be a strict no-op on non-disposable paths
+
+      assert.equal(fs.existsSync(dispDb), false);
+      assert.equal(fs.existsSync(`${dispDb}-wal`), false);
+      assert.equal(fs.existsSync(`${dispDb}-shm`), false);
+      assert.equal(fs.existsSync(liveDbFile), true);
+      assert.equal(fs.existsSync(liveDbWal), true);
+    } finally {
+      fs.rmSync(sandboxRoot, { recursive: true, force: true });
     }
   });
 });

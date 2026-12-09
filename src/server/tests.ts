@@ -137,6 +137,50 @@ export async function executeIsolatedTestCase(
   }
 }
 
+export function resolveDisposableTestDbDir(
+  preferredDir = path.resolve(process.cwd(), 'data'),
+  fallbackDir = '/tmp/aurum-data'
+): string {
+  try {
+    if (!fs.existsSync(preferredDir)) {
+      fs.mkdirSync(preferredDir, { recursive: true });
+    }
+    fs.accessSync(preferredDir, fs.constants.R_OK | fs.constants.W_OK);
+    const probePath = path.join(
+      preferredDir,
+      `.aurum_write_probe_${process.pid}_${crypto.randomBytes(4).toString('hex')}`
+    );
+    const fd = fs.openSync(probePath, 'wx');
+    try {
+      fs.closeSync(fd);
+    } finally {
+      if (fs.existsSync(probePath)) {
+        fs.unlinkSync(probePath);
+      }
+    }
+    return preferredDir;
+  } catch {
+    if (!fs.existsSync(fallbackDir)) {
+      fs.mkdirSync(fallbackDir, { recursive: true });
+    }
+    fs.accessSync(fallbackDir, fs.constants.R_OK | fs.constants.W_OK);
+    return fallbackDir;
+  }
+}
+
+export function cleanupDisposableTestDbFiles(testDbPath: string): void {
+  const baseName = path.basename(testDbPath);
+  if (!baseName.startsWith('test_disposable_')) {
+    return;
+  }
+  for (const suffix of ['', '-wal', '-shm']) {
+    const candidate = `${testDbPath}${suffix}`;
+    if (fs.existsSync(candidate)) {
+      fs.unlinkSync(candidate);
+    }
+  }
+}
+
 export async function runAutomatedTestSuite(): Promise<{
   total: number;
   passed: number;
@@ -148,11 +192,11 @@ export async function runAutomatedTestSuite(): Promise<{
   translationCompleteness?: TranslationCompletenessReport;
 }> {
   const results: TestResult[] = [];
-  const dataDir = path.resolve(process.cwd(), 'data');
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
-  const testDbPath = path.join(dataDir, `test_disposable_${Date.now()}.db`);
+  const dataDir = resolveDisposableTestDbDir();
+  const testDbPath = path.join(
+    dataDir,
+    `test_disposable_${Date.now()}_${process.pid}_${crypto.randomBytes(4).toString('hex')}.db`
+  );
   const rawTestDb = await openSqliteSyncOrWasm(testDbPath);
 
   rawTestDb.exec('PRAGMA journal_mode = MEMORY;');
@@ -17090,9 +17134,7 @@ export async function runAutomatedTestSuite(): Promise<{
   } finally {
     try {
       await testDb.close();
-      for (const suffix of ['', '-wal', '-shm']) {
-        if (fs.existsSync(`${testDbPath}${suffix}`)) fs.unlinkSync(`${testDbPath}${suffix}`);
-      }
+      cleanupDisposableTestDbFiles(testDbPath);
     } catch {
       // ignore
     }
