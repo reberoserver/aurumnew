@@ -7628,10 +7628,16 @@ export async function runAutomatedTestSuite(): Promise<{
         if (refClientMatches.length < 3) {
           throw new Error(`Expected >= 3 safe 'ref_client' LEFT JOINs in referralService runtime queries (listReversalPending + referrals + purchaseCommissions), found ${refClientMatches.length}`);
         }
-        // Also exercise listReversalPendingCommissionCases directly against isolated SQLite DB
+        // Exercise listReversalPendingCommissionCases directly AND via HTTP route against isolated SQLite DB
         const revPendingProbe = await listReversalPendingCommissionCases(testDb);
         if (!Array.isArray(revPendingProbe.cases)) {
           throw new Error('listReversalPendingCommissionCases did not return cases array');
+        }
+        const revPendingHttp = await apiCall('GET', '/admin/referrals/purchase-commissions/reversal-pending', {
+          token: adminToken,
+        });
+        if (revPendingHttp.status !== 200 || !Array.isArray(revPendingHttp.data?.cases)) {
+          throw new Error(`GET /admin/referrals/purchase-commissions/reversal-pending failed: ${revPendingHttp.status}`);
         }
 
         // Verify a referred external client purchase commission populates referred_business_name via ref_client
@@ -9493,9 +9499,16 @@ export async function runAutomatedTestSuite(): Promise<{
             throw new Error(`Migration 011 missing required MariaDB 11.4 construct: ${token}`);
           }
         }
+        const persistedEvents = await testDb.queryAll<any>(
+          'SELECT DISTINCT to_status FROM company_fund_events'
+        );
+        const persistedStatuses = new Set(persistedEvents.map((row: any) => String(row.to_status)));
         const { createCompanyFundingRouter } = await import('./companyFundingService.ts');
         const svcRuntimeSrc = createCompanyFundingRouter.toString();
         for (const wfState of ['PENDING_VERIFICATION', 'PENDING_APPROVAL']) {
+          if (!persistedStatuses.has(wfState)) {
+            throw new Error(`Runtime company_fund_events missing persisted workflow transition to_status=${wfState}`);
+          }
           if (!svcRuntimeSrc.includes(wfState)) {
             throw new Error(`companyFundingService router missing workflow state: ${wfState}`);
           }
@@ -9957,11 +9970,32 @@ export async function runAutomatedTestSuite(): Promise<{
           throw new Error(`Expected MANUAL_TREASURY_USD & LEGACY_HISTORICAL_CDF_RWF statuses, got ${JSON.stringify(auditList)}`);
         }
 
-        const { ALLOWED_PAYOUT_CHANNELS } = await import('./walletService.ts');
+        const { ALLOWED_PAYOUT_CHANNELS, validateAuthenticPayoutProof } = await import('./walletService.ts');
         for (const ch of ['MPESA_CD_MANUAL', 'ORANGE_MONEY_CD_MANUAL', 'AIRTEL_MONEY_CD_MANUAL', 'BANK_TRANSFER_CD_MANUAL']) {
           if (!ALLOWED_PAYOUT_CHANNELS.has(ch)) {
             throw new Error(`walletService ALLOWED_PAYOUT_CHANNELS missing manual DRC payout channel: ${ch}`);
           }
+          const validated = validateAuthenticPayoutProof({
+            payoutChannel: ch.toLowerCase(),
+            externalReference: `CD-TX-${ch.slice(0, 6)}-998877`,
+            evidenceReference: `REC-2026-${ch.slice(0, 6)}`,
+          });
+          if (validated.payoutChannel !== ch) {
+            throw new Error(`validateAuthenticPayoutProof did not normalize/accept ${ch}`);
+          }
+        }
+        let invalidChannelRejected = false;
+        try {
+          validateAuthenticPayoutProof({
+            payoutChannel: 'UNSUPPORTED_CHANNEL_XYZ',
+            externalReference: 'CD-TX-VALID-998877',
+            evidenceReference: 'REC-2026-VALID',
+          });
+        } catch (err: any) {
+          invalidChannelRejected = err?.statusCode === 400;
+        }
+        if (!invalidChannelRejected) {
+          throw new Error('validateAuthenticPayoutProof failed to reject unsupported payout channel with status 400');
         }
       });
 
@@ -10583,6 +10617,13 @@ export async function runAutomatedTestSuite(): Promise<{
               throw new Error(`Account ${u.email} accepted retired legacy demo password`);
             }
           }
+        }
+        const legacyLoginAttempt = await apiCall('POST', '/auth/login', {
+          uniqueIp: true,
+          body: { email: 'http_mem1@aurum.rw', password: legacySecret },
+        });
+        if (legacyLoginAttempt.status !== 401) {
+          throw new Error(`Expected 401 rejecting retired legacy password at /auth/login, got ${legacyLoginAttempt.status}`);
         }
         const weakChange = await apiCall('POST', '/auth/change-password', {
           token: mem1Token,
