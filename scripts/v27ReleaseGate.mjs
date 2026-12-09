@@ -36,7 +36,7 @@ function isCount(value) {
  *   reportSource: 'LIVE_MARIADB_EXECUTION',
  *   serverVersion: '11.4.13-MariaDB...',
  *   targetMigration: V27_TARGET,
- *   appliedMigrations: [{ version, checksumMatch: true }],
+ *   appliedMigrations: [{ version, ordinal, checksum, manifestChecksum }],
  *   v24Archive: { status: 'VERIFIED', digestVerified: true },
  *   settings: { WALLET_CREDIT_APPROVAL_MODE: false, ... },
  *   manualCreditPolicy: { queued: true, superAdminOnly: true },
@@ -63,8 +63,16 @@ export function evaluateV27ReleaseGate(report) {
     fail('Expected exactly 27 applied migrations in the verification report.');
   }
   const versions = migrations.map((item) => item?.version);
-  if (new Set(versions).size !== 27 || migrations.some((item) => item?.checksumMatch !== true)) {
-    fail('Migration list contains duplicates, missing checksum evidence, or checksum mismatches.');
+  const orderedAndVerified = migrations.every((item, index) =>
+    item &&
+    item.ordinal === index + 1 &&
+    typeof item.version === 'string' &&
+    /^[a-f0-9]{64}$/i.test(String(item.checksum || '')) &&
+    /^[a-f0-9]{64}$/i.test(String(item.manifestChecksum || '')) &&
+    item.checksum.toLowerCase() === item.manifestChecksum.toLowerCase()
+  );
+  if (new Set(versions).size !== 27 || !orderedAndVerified) {
+    fail('Migration list has gaps, duplicates, incorrect ordering, missing checksum evidence, or checksum mismatches.');
   }
   if (versions[26] !== V27_TARGET) {
     fail('V27 is not the final migration in the verified migration sequence.');
