@@ -22,11 +22,13 @@ Editable React/Vite frontend and Express/TypeScript backend for AURUM. This arch
 3. Install dependencies: `npm install`
 4. Start development server: `npm run dev`
 5. Run the isolated automated test suite: `npm test`
-6. Run live MariaDB 11.4.13 Migration 025 verification (`npm run verify:mariadb025` for local disposable DBs, or `npm run verify:mariadb025:cpanel` for Mode B pre-provisioned cPanel test DBs)
-7. Build production frontend & server bundle: `npm run build`
-8. Start production server (requires `MYSQL_*` / `DATABASE_DRIVER=mysql` in `.env`): `npm start`
+6. Run the V27 release-gate unit tests: `npm run test:release-gate:v27`. This validates the required evidence contract; it does not itself connect to MariaDB or execute migrations.
+7. The legacy live MariaDB 11.4.13 Migration 025 verifier (`verify:mariadb025`) remains a V25-only tool and must not be represented as V27 verification. Do not use it as the V27 release gate.
+8. Run live V27 verification only against isolated test databases using a V27-aware verifier; never point disposable verification at production.
+9. Build production frontend & server bundle: `npm run build`
+10. Start production server (requires `MYSQL_*` / `DATABASE_DRIVER=mysql` in `.env`): `npm start`
 
-The backend supports SQLite for local isolated development/testing and MariaDB 11.4.13 in production. Review `server.ts`, `src/server/dbMysql.ts`, and `db/migrations/` (`001` through `025_wallet_hardening_idempotency_and_reversal_proof.sql`) before deploying. Do not run migrations against production during development.
+The backend supports SQLite for local isolated development/testing and MariaDB 11.4.13 in production. Review `server.ts`, `src/server/dbMysql.ts`, and `db/migrations/` (`001` through `027_remove_wallet_credit_approval_mode.sql`) before deploying. Do not run migrations against production during development.
 
 ## Safety
 - `.env`, database files, backups, admin bootstrap credentials, and deployment archives are intentionally excluded.

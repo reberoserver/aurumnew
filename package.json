@@ -27,7 +27,8 @@
     "lint": "tsc --noEmit",
     "verify:mariadb025": "tsx scripts/verifyMariadb025Hardening.ts --mode=local-disposable --confirm-disposable",
     "verify:mariadb025:cpanel": "tsx scripts/verifyMariadb025Hardening.ts --mode=preprovisioned --confirm-preprovisioned-test-dbs",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "test:release-gate:v27": "node --test scripts/v27ReleaseGate.test.mjs"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",
