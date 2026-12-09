@@ -131,13 +131,13 @@ function isTrue(value) {
 }
 function validThreshold(value) {
   if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0;
-  return typeof value === 'string' && /^\\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value));
+  return typeof value === 'string' && /^\d+$/.test(value.trim()) && Number.isSafeInteger(Number(value));
 }
 
 export function evaluateV27ReleaseGate(report) {
   if (!report || typeof report !== 'object' || Array.isArray(report)) fail('Missing structured verification report.');
   if (report.reportSource !== 'LIVE_MARIADB_EXECUTION') fail('Report is not from live MariaDB execution.');
-  if (!/^11\\.4\\.13(?:[-+].*)?$/.test(String(report.serverVersion || ''))) {
+  if (!/^11\.4\.13(?:[-+].*)?$/.test(String(report.serverVersion || ''))) {
     fail(`Expected MariaDB 11.4.13; received ${report.serverVersion || 'unknown'}.`);
   }
   if (report.targetMigration !== V27_TARGET) fail(`Expected latest migration ${V27_TARGET}.`);
